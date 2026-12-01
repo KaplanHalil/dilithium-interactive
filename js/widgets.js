@@ -50,6 +50,7 @@
       const terms = v.map((x, i) => (x === 0 ? null : (i === 0 ? `${x}` : `${x === 1 ? '' : x}X${i === 1 ? '' : '^' + i}`))).filter(Boolean);
       return terms.length ? terms.join(' + ') : '0';
     };
+    let step = -1; // -1 = show everything; otherwise index of the current term in step-through mode
     function render() {
       const n = +nSel.value, q = Math.max(3, +qIn.value || 17);
       const a = parse(aIn.value, n, q), b = parse(bIn.value, n, q);
@@ -60,9 +61,10 @@
       for (let i = 0; i < n; i++) {
         html += `<div class="hdr">a${i}=${a[i]}</div>`;
         for (let j = 0; j < n; j++) {
-          const p = a[i] * b[j], k = i + j;
-          if (k < n) html += `<div class="nowrap" title="a${i}b${j} X^${k}">+${p}·X${k}</div>`;
-          else html += `<div class="wrap" title="a${i}b${j} X^${k} = −a${i}b${j} X^${k - n}">−${p}·X${k - n}</div>`;
+          const p = a[i] * b[j], k = i + j, idx = i * n + j;
+          const st = step < 0 ? '' : idx === step ? ' cur' : idx > step ? ' pending' : '';
+          if (k < n) html += `<div class="nowrap${st}" title="a${i}b${j} X^${k}">+${p}·X${k}</div>`;
+          else html += `<div class="wrap${st}" title="a${i}b${j} X^${k} = −a${i}b${j} X^${k - n}">−${p}·X${k - n}</div>`;
         }
       }
       g.innerHTML = html;
@@ -74,14 +76,56 @@
         `b(X)        = ${polyStr(b)}\n` +
         `a·b in Z[X] = ${polyStr(raw)}\n` +
         `use X^${n} = −1  →  a·b mod (X^${n}+1, ${q}) = ${polyStr(c)}`;
+      const log = $('ring-log');
+      if (step < 0) { log.style.display = 'none'; return; }
+      log.style.display = '';
+      const i = Math.floor(step / n), j = step % n, k = i + j, p = a[i] * b[j];
+      const acc = new Array(n).fill(0);
+      for (let t = 0; t <= step; t++) {
+        const ii = Math.floor(t / n), jj = t % n, kk = ii + jj, pp = a[ii] * b[jj];
+        if (kk < n) acc[kk] += pp; else acc[kk - n] -= pp;
+      }
+      let msg = `Term ${step + 1} of ${n * n}:  a${i}·b${j} = ${a[i]}·${b[j]} = ${p},  and X^${i}·X^${j} = X^${k}\n`;
+      if (k < n) msg += `  X^${k} is a valid position (${k} < n = ${n})  →  ADD ${p} to coefficient ${k}.\n`;
+      else msg += `  X^${k} is too high (${k} ≥ n = ${n}).  X^${k} = X^${n}·X^${k - n} = (−1)·X^${k - n}\n  →  wrap to position ${k - n} and SUBTRACT ${p}.\n`;
+      msg += `Running total (before mod ${q}): [${acc.join(', ')}]\n`;
+      msg += `Running total (mod ${q}):        [${acc.map((x) => ((x % q) + q) % q).join(', ')}]`;
+      if (step === n * n - 1) msg += '\nDone. This matches the final result below.';
+      log.textContent = msg;
+      $('ring-next').disabled = step >= n * n - 1;
     }
-    [nSel, qIn, aIn, bIn].forEach((el) => el.addEventListener('input', render));
+    [nSel, qIn, aIn, bIn].forEach((el) => el.addEventListener('input', () => { if (step >= 0) step = 0; render(); }));
     $('ring-rand').addEventListener('click', () => {
       const n = +nSel.value, q = +qIn.value || 17;
       aIn.value = Array.from({ length: n }, () => randInt(0, q - 1)).join(' ');
       bIn.value = Array.from({ length: n }, () => randInt(-1, 1)).map((x) => (x + q) % q).join(' ');
+      if (step >= 0) step = 0;
       render();
     });
+    $('ring-step').addEventListener('click', () => { step = 0; $('ring-next').disabled = false; $('ring-all').disabled = false; render(); });
+    $('ring-next').addEventListener('click', () => { step++; render(); });
+    $('ring-all').addEventListener('click', () => { step = -1; $('ring-next').disabled = true; $('ring-all').disabled = true; render(); });
+    render();
+  }
+
+  // ================= 2b. Multiplication by X =================
+  function initRotate() {
+    const start = [1, 2, 3, 4];
+    let v = start.slice(), power = 0;
+    const sup = (k) => String(k).split('').map((d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]).join('');
+    const pos = ['1', 'X', 'X²', 'X³'];
+    const str = (w) => w.map((x, i) => `${x < 0 ? '−' : '+'} ${Math.abs(x)}${i ? pos[i] : ''}`).join(' ').replace(/^\+ /, '').replace(/^− /, '−');
+    function render(flashIdx) {
+      $('rot-boxes').innerHTML = v.map((x, i) => `<div class="rot-box${x < 0 ? ' neg' : ''}${i === flashIdx ? ' flash' : ''}"><div class="v">${x}</div><div class="pos">${pos[i]}</div></div>`).join('');
+      $('rot-power').textContent = `currently showing a(X)·X${power ? sup(power) : '⁰'}`;
+      let note = `${'a(X)'.padEnd(10)} = ${str(start)}\n${('a(X)·X' + sup(power)).padEnd(10)} = ${str(v)}`;
+      if (power > 0 && flashIdx === 0) note += `\nThe coefficient at X³ moved to X⁴ = −1, so it re-appeared at position 1 with its sign flipped.`;
+      if (power % 8 === 4) note += `\n${power} presses: X⁴ = −1, so every coefficient is negated.`;
+      if (power > 0 && power % 8 === 0) note += `\n${power} presses: X⁸ = (X⁴)² = 1, so we are back to the start. The "clock" has 2n = 8 positions.`;
+      $('rot-out').textContent = note;
+    }
+    $('rot-x').addEventListener('click', () => { v = [-v[3], v[0], v[1], v[2]]; power++; render(0); });
+    $('rot-reset').addEventListener('click', () => { v = start.slice(); power = 0; render(); });
     render();
   }
 
@@ -517,6 +561,44 @@
     });
   }
 
+
+  // ================= glossary tooltips =================
+  function initGlossary() {
+    const defs = new Map();
+    document.querySelectorAll('dl.glossary dt').forEach((dt) => defs.set(dt.id.replace(/^g-/, ''), { term: dt.textContent, def: dt.nextElementSibling.textContent }));
+    const tip = document.createElement('div');
+    tip.id = 'term-tip'; tip.setAttribute('role', 'tooltip');
+    document.body.appendChild(tip);
+    let pinned = null;
+    function show(el) {
+      const d = defs.get(el.dataset.term);
+      if (!d) return;
+      tip.innerHTML = '';
+      const b = document.createElement('b'); b.textContent = d.term; tip.appendChild(b);
+      tip.appendChild(document.createTextNode(d.def));
+      tip.classList.add('show');
+      const r = el.getBoundingClientRect();
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      let left = r.left + window.scrollX + r.width / 2 - tw / 2;
+      left = Math.max(window.scrollX + 12, Math.min(left, window.scrollX + document.documentElement.clientWidth - tw - 12));
+      let top = r.top + window.scrollY - th - 8;
+      if (r.top - th - 8 < 0) top = r.bottom + window.scrollY + 8;
+      tip.style.left = left + 'px'; tip.style.top = top + 'px';
+    }
+    const hide = () => { tip.classList.remove('show'); tip.style.left = '0px'; tip.style.top = '0px'; pinned = null; };
+    document.querySelectorAll('.term[data-term]').forEach((el) => {
+      if (!defs.has(el.dataset.term)) return;
+      el.tabIndex = 0;
+      el.addEventListener('mouseenter', () => show(el));
+      el.addEventListener('mouseleave', () => { if (pinned !== el) hide(); });
+      el.addEventListener('focus', () => show(el));
+      el.addEventListener('blur', hide);
+      el.addEventListener('click', (e) => { e.stopPropagation(); if (pinned === el) { hide(); } else { pinned = el; show(el); } });
+    });
+    document.addEventListener('click', hide);
+    window.addEventListener('resize', hide);
+  }
+
   // ================= global =================
   const katexOpts = {
     delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }],
@@ -547,7 +629,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     initTheme();
     if (window.renderMathInElement) window.renderMathInElement(document.body, katexOpts);
-    initRing(); initLattice(); initReject(); initRounding(); initHint(); initLive(); initNTT(); initCost(); initFault(); initToc();
+    initRing(); initRotate(); initLattice(); initReject(); initRounding(); initHint(); initLive(); initNTT(); initCost(); initFault(); initToc(); initGlossary();
     let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => redrawers.forEach((f) => f()), 150); });
   });
 })();

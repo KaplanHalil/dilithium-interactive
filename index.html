@@ -27,6 +27,7 @@
     <li><a href="#security">Security</a></li>
     <li><a href="#attacks">Attacks</a></li>
     <li><a href="#mldsa">Dilithium → ML-DSA</a></li>
+    <li><a href="#glossary">Glossary</a></li>
     <li><a href="#refs">References</a></li>
   </ol>
   <button class="theme-btn" id="themeBtn" type="button">Toggle theme</button>
@@ -44,6 +45,8 @@
 <!-- 1 -->
 <section id="overview">
   <h2>1. Overview</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p>A digital signature lets you prove: <em>“the owner of this public key approved this exact message.”</em> Dilithium does this with a secret made of <strong>small numbers</strong>. The public key is that secret multiplied by a big random matrix, plus a little noise. Computing it is easy, but undoing it is believed to be infeasible, even for a quantum computer.</p><p>To sign, you pick a fresh random <strong>mask</strong>, hash the message to get a small <strong>challenge</strong>, and publish <em>mask + challenge × secret</em>. The mask hides the secret, and the verifier can still check the answer using only public data.</p><p class="analogy">Analogy: if I tell you “734 = (a random number) + (my secret)”, you learn nothing about the secret, as long as the random number is large enough and is <em>never reused</em>. The rest of this site explains how to do that safely with lattices.</p></div>
+
   <p>Dilithium is a digital signature scheme whose security relies on the hardness of lattice problems over
   <em>module lattices</em>. It was designed by Ducas, Kiltz, Lepoint, Lyubashevsky, Schwabe, Seiler and Stehlé,
   selected by NIST in 2022, and published in August 2024 as <strong>FIPS 204 (ML-DSA)</strong>.</p>
@@ -56,29 +59,96 @@
     A signature is a <em>short</em> vector $\mathbf z$ such that $\mathbf A\mathbf z - c\,\mathbf t$ has the same “high bits” as a commitment $\mathbf w$ that was hashed together with the message
     to produce the challenge $c$. Producing short $\mathbf z$ without knowing $\mathbf s_1$ means solving a lattice problem.</p>
   </div>
+  <div class="card">
+    <div class="card-title">The big picture in one diagram</div>
+    <p class="hint-text"><span class="key-secret">Red</span> = secret, <span class="key-public">green</span> = public. Read top to bottom in each column.</p>
+    <div class="diagram-wrap">
+    <svg class="diagram" viewBox="0 0 840 400" role="img" aria-label="KeyGen, Sign and Verify flow">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-head"/></marker></defs>
+      <text x="135" y="22" class="dg-h" text-anchor="middle">1. KeyGen (once)</text>
+      <text x="420" y="22" class="dg-h" text-anchor="middle">2. Sign (each message)</text>
+      <text x="705" y="22" class="dg-h" text-anchor="middle">3. Verify (anyone)</text>
+
+      <rect x="15" y="40" width="240" height="38" rx="7" class="dg-pub"/><text x="135" y="64" class="dg-t" text-anchor="middle">random matrix A (from 32-byte seed)</text>
+      <rect x="15" y="98" width="240" height="38" rx="7" class="dg-sec"/><text x="135" y="122" class="dg-t" text-anchor="middle">small secrets s₁, s₂ (entries −2…2)</text>
+      <rect x="15" y="156" width="240" height="38" rx="7" class="dg-box"/><text x="135" y="180" class="dg-t" text-anchor="middle">t = A·s₁ + s₂</text>
+      <rect x="15" y="214" width="240" height="38" rx="7" class="dg-pub"/><text x="135" y="238" class="dg-t" text-anchor="middle">public key: seed of A, t₁ (high bits of t)</text>
+      <rect x="15" y="272" width="240" height="38" rx="7" class="dg-sec"/><text x="135" y="296" class="dg-t" text-anchor="middle">secret key: s₁, s₂, t₀ (low bits of t)</text>
+      <path d="M135 78 V96 M135 136 V154 M135 194 V212" class="dg-a"/>
+
+      <rect x="300" y="40" width="240" height="38" rx="7" class="dg-box"/><text x="420" y="64" class="dg-t" text-anchor="middle">pick a fresh random mask y (big)</text>
+      <rect x="300" y="98" width="240" height="38" rx="7" class="dg-box"/><text x="420" y="122" class="dg-t" text-anchor="middle">commitment w₁ = HighBits(A·y)</text>
+      <rect x="300" y="156" width="240" height="38" rx="7" class="dg-box"/><text x="420" y="180" class="dg-t" text-anchor="middle">challenge c = Hash(message, w₁)</text>
+      <rect x="300" y="214" width="240" height="38" rx="7" class="dg-sec"/><text x="420" y="238" class="dg-t" text-anchor="middle">answer z = y + c·s₁</text>
+      <rect x="300" y="272" width="240" height="38" rx="7" class="dg-warn"/><text x="420" y="296" class="dg-t" text-anchor="middle">safe to publish? (z small, …)</text>
+      <rect x="300" y="340" width="240" height="38" rx="7" class="dg-pub"/><text x="420" y="364" class="dg-t" text-anchor="middle">signature σ = (c̃, z, h)</text>
+      <path d="M420 78 V96 M420 136 V154 M420 194 V212 M420 252 V270 M420 310 V338" class="dg-a"/>
+      <path d="M300 291 H282 V59 H298" class="dg-a dg-loop"/>
+      <text x="276" y="180" class="dg-s" text-anchor="middle" transform="rotate(-90 276 180)">no → retry (≈4×)</text>
+      <text x="428" y="331" class="dg-s">yes</text>
+
+      <rect x="585" y="40" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="64" class="dg-t" text-anchor="middle">is z small?</text>
+      <rect x="585" y="98" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="122" class="dg-t" text-anchor="middle">A·z − c·t  ( = A·y − c·s₂ ≈ A·y )</text>
+      <rect x="585" y="156" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="180" class="dg-t" text-anchor="middle">HighBits (+ hint h) → w₁′</text>
+      <rect x="585" y="214" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="238" class="dg-t" text-anchor="middle">Hash(message, w₁′) = c̃ ?</text>
+      <rect x="585" y="272" width="240" height="38" rx="7" class="dg-pub"/><text x="705" y="296" class="dg-t" text-anchor="middle">both yes → signature valid ✔</text>
+      <path d="M705 78 V96 M705 136 V154 M705 194 V212 M705 252 V270" class="dg-a"/>
+      <path d="M540 359 H562 V117 H583" class="dg-a dg-dash"/>
+      <text x="566" y="390" class="dg-s">σ sent to verifier</text>
+    </svg>
+    </div>
+    <p style="font-size:.92rem">The whole scheme hinges on one line: <strong>$\mathbf z = \mathbf y + c\,\mathbf s_1$</strong>. Because $\mathbf A\mathbf z - c\,\mathbf t = \mathbf A\mathbf y - c\,\mathbf s_2$,
+    the verifier can rebuild (the high bits of) the commitment $\mathbf A\mathbf y$ without ever seeing $\mathbf y$ or $\mathbf s_1$.</p>
+  </div>
+
 
   <h3>Parameter sets</h3>
   <div class="table-wrap">
   <table>
-    <thead><tr><th>Parameter</th><th class="num">ML-DSA-44</th><th class="num">ML-DSA-65</th><th class="num">ML-DSA-87</th></tr></thead>
+    <thead><tr><th>Parameter</th><th class="num">ML-DSA-44</th><th class="num">ML-DSA-65</th><th class="num">ML-DSA-87</th><th>In plain words</th></tr></thead>
     <tbody>
-      <tr><td>NIST security category</td><td class="num">2</td><td class="num">3</td><td class="num">5</td></tr>
-      <tr><td>$q$ (modulus)</td><td class="num" colspan="3" style="text-align:center">8380417 = 2<sup>23</sup> − 2<sup>13</sup> + 1</td></tr>
-      <tr><td>$n$ (ring degree)</td><td class="num" colspan="3" style="text-align:center">256</td></tr>
-      <tr><td>$d$ (dropped bits of $\mathbf t$)</td><td class="num" colspan="3" style="text-align:center">13</td></tr>
-      <tr><td>$(k,\ell)$ matrix dimensions</td><td class="num">(4, 4)</td><td class="num">(6, 5)</td><td class="num">(8, 7)</td></tr>
-      <tr><td>$\eta$ (secret coefficient bound)</td><td class="num">2</td><td class="num">4</td><td class="num">2</td></tr>
-      <tr><td>$\tau$ (# of ±1 in challenge)</td><td class="num">39</td><td class="num">49</td><td class="num">60</td></tr>
-      <tr><td>$\beta = \tau\eta$</td><td class="num">78</td><td class="num">196</td><td class="num">120</td></tr>
-      <tr><td>$\gamma_1$ (mask range)</td><td class="num">2<sup>17</sup></td><td class="num">2<sup>19</sup></td><td class="num">2<sup>19</sup></td></tr>
-      <tr><td>$\gamma_2$ (low-order rounding)</td><td class="num">(q−1)/88</td><td class="num">(q−1)/32</td><td class="num">(q−1)/32</td></tr>
-      <tr><td>$\omega$ (max # hint ones)</td><td class="num">80</td><td class="num">55</td><td class="num">75</td></tr>
-      <tr><td>Public key (bytes)</td><td class="num">1312</td><td class="num">1952</td><td class="num">2592</td></tr>
-      <tr><td>Signature (bytes)</td><td class="num">2420</td><td class="num">3309</td><td class="num">4627</td></tr>
-      <tr><td>Secret key (bytes)</td><td class="num">2560</td><td class="num">4032</td><td class="num">4896</td></tr>
-      <tr><td>Expected signing repetitions</td><td class="num">4.25</td><td class="num">5.1</td><td class="num">3.85</td></tr>
+      <tr><td>NIST security category</td><td class="num">2</td><td class="num">3</td><td class="num">5</td><td class="meaning">2 ≈ SHA-256 collision, 3 ≈ AES-192, 5 ≈ AES-256</td></tr>
+      <tr><td>$q$ (modulus)</td><td class="num" colspan="3" style="text-align:center">8380417 = 2<sup>23</sup> − 2<sup>13</sup> + 1</td><td class="meaning">all arithmetic is done mod this prime</td></tr>
+      <tr><td>$n$ (ring degree)</td><td class="num" colspan="3" style="text-align:center">256</td><td class="meaning">every polynomial is a list of 256 numbers</td></tr>
+      <tr><td>$d$ (dropped bits of $\mathbf t$)</td><td class="num" colspan="3" style="text-align:center">13</td><td class="meaning">low bits of t left out of the public key</td></tr>
+      <tr><td>$(k,\ell)$ matrix dimensions</td><td class="num">(4, 4)</td><td class="num">(6, 5)</td><td class="num">(8, 7)</td><td class="meaning">A is a k × ℓ grid of polynomials</td></tr>
+      <tr><td>$\eta$ (secret coefficient bound)</td><td class="num">2</td><td class="num">4</td><td class="num">2</td><td class="meaning">secret entries lie in {−η, …, η}</td></tr>
+      <tr><td>$\tau$ (# of ±1 in challenge)</td><td class="num">39</td><td class="num">49</td><td class="num">60</td><td class="meaning">challenge c has τ entries ±1, the rest 0</td></tr>
+      <tr><td>$\beta = \tau\eta$</td><td class="num">78</td><td class="num">196</td><td class="num">120</td><td class="meaning">largest possible entry of c·s</td></tr>
+      <tr><td>$\gamma_1$ (mask range)</td><td class="num">2<sup>17</sup></td><td class="num">2<sup>19</sup></td><td class="num">2<sup>19</sup></td><td class="meaning">mask entries lie in (−γ₁, γ₁]</td></tr>
+      <tr><td>$\gamma_2$ (low-order rounding)</td><td class="num">(q−1)/88</td><td class="num">(q−1)/32</td><td class="num">(q−1)/32</td><td class="meaning">rounding buckets have width 2γ₂</td></tr>
+      <tr><td>$\omega$ (max # hint ones)</td><td class="num">80</td><td class="num">55</td><td class="num">75</td><td class="meaning">at most ω hint bits may be 1</td></tr>
+      <tr><td>Public key (bytes)</td><td class="num">1312</td><td class="num">1952</td><td class="num">2592</td><td class="meaning">what you publish</td></tr>
+      <tr><td>Signature (bytes)</td><td class="num">2420</td><td class="num">3309</td><td class="num">4627</td><td class="meaning">what you send with each message</td></tr>
+      <tr><td>Secret key (bytes)</td><td class="num">2560</td><td class="num">4032</td><td class="num">4896</td><td class="meaning">what you keep (can be regenerated from 32 bytes)</td></tr>
+      <tr><td>Expected signing repetitions</td><td class="num">4.25</td><td class="num">5.1</td><td class="num">3.85</td><td class="meaning">average number of tries until accepted</td></tr>
     </tbody>
   </table>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Notation cheat-sheet</div>
+    <p class="hint-text">Keep this open in another tab. Every symbol on this site is one of these.</p>
+    <div class="table-wrap"><table class="cheat">
+      <thead><tr><th>Symbol</th><th>What it is</th><th>Think of it as</th></tr></thead>
+      <tbody>
+        <tr><td>$R_q$</td><td>polynomials of degree &lt; 256, coefficients mod $q$</td><td>the “numbers” of Dilithium: lists of 256 integers</td></tr>
+        <tr><td>$a$ (plain letter)</td><td>one element of $R_q$</td><td>one list of 256 integers</td></tr>
+        <tr><td>$\mathbf s$ (bold)</td><td>a vector of $\ell$ or $k$ polynomials</td><td>a few such lists stacked together</td></tr>
+        <tr><td>$\mathbf A$</td><td>$k\times\ell$ matrix of polynomials</td><td>big public random matrix</td></tr>
+        <tr><td>$\hat{\mathbf A}$</td><td>$\mathbf A$ in NTT form</td><td>same data, stored so multiplication is fast</td></tr>
+        <tr><td>$\|\mathbf x\|_\infty$</td><td>largest $|$coefficient$|$, with coefficients written in $(-q/2, q/2]$</td><td>“how big is the biggest entry?”</td></tr>
+        <tr><td>$\mathbf s_1, \mathbf s_2$</td><td>secret vectors with entries in $[-\eta,\eta]$</td><td>the secret key (small)</td></tr>
+        <tr><td>$\mathbf t, \mathbf t_1, \mathbf t_0$</td><td>$\mathbf t = \mathbf A\mathbf s_1+\mathbf s_2 = \mathbf t_1 2^d + \mathbf t_0$</td><td>public key (high part) and its leftover (low part)</td></tr>
+        <tr><td>$\mathbf y$</td><td>mask with entries in $(-\gamma_1,\gamma_1]$</td><td>one-time random padding</td></tr>
+        <tr><td>$\mathbf w, \mathbf w_1$</td><td>$\mathbf A\mathbf y$ and its high bits</td><td>commitment</td></tr>
+        <tr><td>$\mu$</td><td>hash of public key and message</td><td>message fingerprint</td></tr>
+        <tr><td>$\tilde c$ / $c$</td><td>32–64 byte hash / polynomial with $\tau$ entries $\pm1$ built from it</td><td>the challenge (short form / expanded form)</td></tr>
+        <tr><td>$\mathbf z$</td><td>$\mathbf y + c\,\mathbf s_1$</td><td>the answer</td></tr>
+        <tr><td>$\mathbf h$</td><td>hint bits</td><td>“did rounding cross a boundary here?”</td></tr>
+        <tr><td>$H$</td><td>SHAKE256 hash (SHAKE128 for $\mathbf A$)</td><td>a public random-looking function</td></tr>
+      </tbody>
+    </table></div>
   </div>
   <p>For comparison: Ed25519 has 32-byte keys and 64-byte signatures, RSA-3072 ~384 bytes each. Lattice signatures
   pay in size, but are very fast — signing and verification are dominated by a few dozen NTTs.</p>
@@ -87,31 +157,74 @@
 <!-- 2 -->
 <section id="ring">
   <h2>2. The ring $R_q = \mathbb Z_q[X]/(X^{256}+1)$</h2>
-  <p>All objects in Dilithium are polynomials of degree &lt; 256 with coefficients modulo $q$, or short vectors/matrices
+  <div class="plain"><div class="plain-label">In plain words</div><p>In Dilithium the basic “numbers” are <strong>polynomials</strong>, which are really just lists of 256 coefficients. Adding two of them is entry by entry. Multiplying is ordinary polynomial multiplication, but the result would be twice as long (degree up to 510). So we <em>fold it back</em> to 256 entries with one single rule:</p><p style="text-align:center;font-size:1.15rem"><strong>$X^{256} = -1$</strong></p><p>That rule is all that “<span class="term" data-term="negacyclic">negacyclic</span>” means. On top of that, every coefficient is reduced mod $q$, like clock arithmetic.</p></div>
+
+  <div class="card example">
+    <div class="card-title">What does “negacyclic” mean? Read the word in two parts</div>
+    <div class="grid2">
+      <div><p><strong>cyclic</strong> = wrap around like a clock. In the ring $\mathbb Z[X]/(X^n - 1)$ we have $X^n = 1$:
+      a term that goes past the last position simply comes back to the start.</p>
+      <p class="mono">X³·X = X⁴ = 1 &nbsp;&nbsp;(n = 4)</p></div>
+      <div><p><strong>nega-cyclic</strong> = wrap around <em>and flip the sign</em>. In $\mathbb Z[X]/(X^n + 1)$ we have $X^n = -1$:
+      a term that goes past the end comes back to the start <strong>with a minus sign</strong>.</p>
+      <p class="mono">X³·X = X⁴ = −1 &nbsp;&nbsp;(n = 4)</p></div>
+    </div>
+    <h4>Worked example ($n = 4$, $q = 17$)</h4>
+    <ol class="calc">
+      <li>Multiply normally: $(1 + 2X)\cdot(3X^3) = 3X^3 + 6X^4$.</li>
+      <li>$X^4$ does not exist in our ring, so use the rule $X^4 = -1$: &nbsp; $6X^4 = -6$.</li>
+      <li>Result: $-6 + 3X^3$.</li>
+      <li>Reduce mod 17: $-6 \equiv 11$, so the answer is $11 + 3X^3$.</li>
+    </ol>
+    <p>In general $X^{n+j} = X^n\cdot X^j = -X^j$: <strong>a term that lands at position $n + j$ moves to position $j$ and changes sign.</strong></p>
+    <p class="analogy">Why −1 and not +1? With $X^n - 1$, the polynomial $X - 1$ divides the modulus, so an attacker can “evaluate at $X = 1$” and
+    shrink the problem. $X^n + 1$ (with $n$ a power of two) has no such small factor over the integers: all coefficients are treated
+    symmetrically, it still allows the fast NTT (Section 9), and the security proofs work.</p>
+  </div>
+
+  <div class="card" id="w-rotate">
+    <div class="card-title">Feel it: multiplying by $X$ is a rotation with a sign flip</div>
+    <p class="hint-text">Each box is one coefficient (position $1, X, X^2, X^3$). Multiplying by $X$ moves every coefficient one slot to the right.
+    The coefficient that falls off the right end comes back on the left <strong>negated</strong>.</p>
+    <div class="controls">
+      <button class="btn" id="rot-x" type="button">× X</button>
+      <button class="btn secondary" id="rot-reset" type="button">Reset</button>
+      <span id="rot-power" class="mono"></span>
+    </div>
+    <div id="rot-boxes" class="rot-boxes"></div>
+    <div class="out" id="rot-out" style="margin-top:10px"></div>
+  </div>
+
+  <p>All objects in Dilithium are elements of the <span class="term" data-term="polynomial-ring">ring</span>: polynomials of degree &lt; 256 with coefficients modulo $q$, or short vectors/matrices
   of them. Multiplication is ordinary polynomial multiplication followed by reduction modulo $X^n+1$, i.e. the rule
   $$X^n \equiv -1.$$ A term $a_i b_j X^{i+j}$ with $i+j \ge n$ “wraps around” to position $i+j-n$ <strong>with a minus sign</strong>.
   This is called <em>negacyclic</em> convolution.</p>
   <p>Why this ring? Multiplying by a fixed $a \in R_q$ is a linear map whose matrix is <em>structured</em> (anti-circulant): one
   polynomial describes an $n\times n$ matrix. This gives a factor-$n$ saving in key size compared to plain LWE, while (as far as we know)
-  costing nothing in security. A <strong>module</strong> is a small vector of such polynomials: $\mathbf A \in R_q^{k\times \ell}$ is really
+  costing nothing in security. A <span class="term" data-term="module"><strong>module</strong></span> is a small vector of such polynomials: $\mathbf A \in R_q^{k\times \ell}$ is really
   a $256k \times 256\ell$ integer matrix built from $k\ell$ structured blocks.</p>
 
   <div class="card" id="w-ring">
     <div class="card-title">Negacyclic multiplication playground</div>
     <p class="hint-text">Toy parameters (small $n$, small $q$). Edit coefficients (lowest degree first). Blue cells add normally, red cells wrapped past $X^n$ and are subtracted.</p>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Click <strong>Step through</strong>, then <strong>Next term</strong> repeatedly. Each product $a_i b_j$ lands at position $i+j$.</li><li><span class="wrap-tag">Red</span> cells landed at position $\ge n$: they wrap to position $i+j-n$ and are <em>subtracted</em>.</li><li>Change $n$ or click Random and compare the raw product with the folded result.</li></ol></div>
     <div class="controls">
-      <label>n <select id="ring-n"><option>4</option><option selected>6</option><option>8</option></select></label>
+      <label>n <select id="ring-n"><option selected>4</option><option>6</option><option>8</option></select></label>
       <label>q <input id="ring-q" type="number" value="17" min="3" max="997" style="width:80px"></label>
-      <label>a <input id="ring-a" type="text" value="1 2 0 3 0 1" style="width:160px"></label>
-      <label>b <input id="ring-b" type="text" value="2 0 1 0 0 4" style="width:160px"></label>
+      <label>a <input id="ring-a" type="text" value="1 2 0 3" style="width:160px"></label>
+      <label>b <input id="ring-b" type="text" value="2 5 1 4" style="width:160px"></label>
       <button class="btn secondary" id="ring-rand" type="button">Random</button>
+      <button class="btn secondary" id="ring-step" type="button">Step through</button>
+      <button class="btn" id="ring-next" type="button" disabled>Next term</button>
+      <button class="btn secondary" id="ring-all" type="button" disabled>Show all</button>
     </div>
     <div id="ring-grid" class="ring-grid"></div>
+    <div class="out" id="ring-log" style="margin-top:10px;display:none"></div>
     <div class="out" id="ring-out" style="margin-top:10px"></div>
   </div>
 
   <h3>Small vs. large</h3>
-  <p>“Short” is measured with the centered infinity norm: represent each coefficient in $(-\tfrac q2, \tfrac q2]$ and take the largest
+  <p>“Short” is measured with the centered <span class="term" data-term="infinity-norm">infinity norm</span>: represent each coefficient in $(-\tfrac q2, \tfrac q2]$ and take the largest
   absolute value. $\|\mathbf s\|_\infty \le \eta$ means every coefficient of every polynomial is in $\{-\eta,\dots,\eta\}$.
   Products of short things stay fairly short: if $c$ has $\tau$ coefficients in $\{\pm1\}$ and $\|s\|_\infty \le \eta$, then
   $\|cs\|_\infty \le \tau\eta = \beta$. That bound $\beta$ shows up everywhere below.</p>
@@ -120,21 +233,35 @@
 <!-- 3 -->
 <section id="hardness">
   <h2>3. The hard problems: Module-LWE and Module-SIS</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p><strong><span class="term" data-term="mlwe">MLWE</span></strong>: I give you a random matrix $\mathbf A$ and $\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$, where $\mathbf s_1, \mathbf s_2$ are small. Find $\mathbf s_1$. <em>Without</em> the noise $\mathbf s_2$ this is a linear system that Gaussian elimination solves instantly. The small noise turns it into “find the nearest <span class="term" data-term="lattice">lattice</span> point”, which becomes hopeless in high dimension.</p><p><strong><span class="term" data-term="msis">MSIS</span></strong>: given a random $\mathbf A$, find a <em>short</em> non-zero $\mathbf x$ with $\mathbf A\mathbf x = 0 \pmod q$. Finding <em>some</em> solution is easy linear algebra. Finding one with only small entries is hard.</p><p>Rule of thumb: <strong>MLWE protects the key, MSIS protects against forgeries.</strong></p></div>
+
+  <div class="card example">
+    <div class="card-title">Tiny example: why noise makes linear algebra hard</div>
+    <p>Work mod $q = 17$ with one equation: $\ 3x + 5y + e = t$. Secret $(x, y) = (1, -1)$, noise $e = 1$ ⇒ $t = 3 - 5 + 1 = -1 \equiv 16$.</p>
+    <ul>
+      <li><strong>Without noise</strong> ($e = 0$), a few equations pin down $(x,y)$ exactly: solve the system, done.</li>
+      <li><strong>With noise</strong>, every equation is only “approximately” true, and elimination amplifies the errors until the result is garbage.
+      The only known way is to search for the short $(x, y, e)$, and that search grows exponentially with the number of unknowns.
+      Dilithium has $256\cdot\ell \ge 1024$ unknowns.</li>
+    </ul>
+  </div>
+
   <p><strong>Module-LWE (MLWE).</strong> Given uniform $\mathbf A \in R_q^{k\times\ell}$ and $\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$ with
   $\mathbf s_1, \mathbf s_2$ short, it is hard to distinguish $(\mathbf A, \mathbf t)$ from uniform (and hence hard to find $\mathbf s_1$).
   In Dilithium this protects the <strong>secret key</strong>.</p>
   <p><strong>Module-SIS (MSIS).</strong> Given uniform $\mathbf A$, it is hard to find a short non-zero $\mathbf x$ with $[\mathbf A \mid \mathbf I]\,\mathbf x = 0$.
-  Its hash-flavored variant <strong>SelfTargetMSIS</strong> asks for short $(\mathbf z, c, \mathbf u)$ such that
+  Its hash-flavored variant <span class="term" data-term="selftarget-msis"><strong>SelfTargetMSIS</strong></span> asks for short $(\mathbf z, c, \mathbf u)$ such that
   $$H\big(\mu \,\|\, \mathbf A\mathbf z + \mathbf u - c\,\mathbf t\big) = c.$$
   This is exactly what a forger must do, so it protects against <strong>forgeries</strong>.</p>
 
   <p>Geometrically both are lattice problems. MLWE is a <em>bounded distance decoding</em> problem: $\mathbf t$ is a lattice point
   $\mathbf A \mathbf s_1$ plus small noise $\mathbf s_2$; recovering the lattice point is easy with a <em>good</em> (short, nearly orthogonal)
-  basis, and hard with the <em>bad</em> basis that is all an attacker gets. The widget below shows this in 2 dimensions.</p>
+  basis, and hard with the <em>bad</em> basis that is all an attacker gets. The widget below shows this in 2 dimensions, using <span class="term" data-term="babai">Babai rounding</span> as the decoder.</p>
 
   <div class="card" id="w-lattice">
     <div class="card-title">Decoding a noisy lattice point: good vs. bad basis</div>
     <p class="hint-text">Black dot: secret lattice point $v$. Red dot: public target $t = v + e$. Babai rounding expresses $t$ in the chosen basis and rounds coordinates. With the good basis it finds $v$; with a skewed basis of the <em>same</em> lattice it usually fails. Lattice reduction (LLL/BKZ) is the art of turning bad bases into good ones — infeasible in dimension ~2000.</p>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Switch <strong>Basis</strong> to <em>Good</em>: the green cell is a nice square and Babai finds $v$.</li><li>Switch back to <em>Bad</em>: same lattice, but the cell becomes a long thin sliver and $t$ falls outside it, so the wrong point is returned.</li><li>Set noise to 0: both bases work. Noise is what makes the problem hard.</li><li>Click <strong>New instance</strong> a few times.</li></ol></div>
     <div class="controls">
       <button class="btn" id="lat-new" type="button">New instance</button>
       <label>Basis <select id="lat-basis"><option value="good">Good (secret)</option><option value="bad" selected>Bad (public)</option></select></label>
@@ -148,26 +275,40 @@
 <!-- 4 -->
 <section id="fsa">
   <h2>4. Fiat–Shamir with aborts</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p>The signer must prove “I know $\mathbf s_1$” without revealing it. Three moves: <strong>commit</strong> (pick a random mask $\mathbf y$, publish a fingerprint of $\mathbf A\mathbf y$), <strong>challenge</strong> (get a random small $c$), <strong>respond</strong> ($\mathbf z = \mathbf y + c\,\mathbf s_1$). The <span class="term" data-term="fiat-shamir">Fiat–Shamir</span> trick replaces the verifier’s random challenge by a hash of (message, commitment), so the message is “baked into” the challenge.</p><p>The mask hides $c\,\mathbf s_1$ like a one-time pad. But the mask is bounded, so near the edges it can leak. The fix is simple: <strong>if the answer looks risky, throw it away and try again</strong>. That is <span class="term" data-term="rejection-sampling">rejection sampling</span>, the “abort” in the name.</p><p class="analogy">If you know Schnorr: there $z = y + c\,x \bmod p$ with $y$ uniform mod $p$, so $x$ is perfectly hidden. Lattices need $\mathbf z$ to be <em>small</em>, so $\mathbf y$ cannot be uniform mod $q$. Hence the leak, and hence the abort.</p></div>
+
   <p>Dilithium is built from an identification protocol in the style of Schnorr. With secret $\mathbf s_1$ and
   public $\mathbf t \approx \mathbf A\mathbf s_1$:</p>
   <div class="card">
     <div class="proto">
       <div class="party">Prover (knows $\mathbf s_1, \mathbf s_2$)</div><div></div><div class="party">Verifier (knows $\mathbf A, \mathbf t$)</div>
-      <div class="cell">sample short mask $\mathbf y$, $\ \|\mathbf y\|_\infty \le \gamma_1$<br>$\mathbf w_1 = \mathrm{HighBits}(\mathbf A\mathbf y)$</div><div class="arrow">$\mathbf w_1$ ⟶</div><div class="empty"></div>
-      <div class="empty"></div><div class="arrow">⟵ $c$</div><div class="cell">random $c$ with $\tau$ coefficients $\pm1$</div>
+      <div class="cell">sample short <span class="term" data-term="mask">mask</span> $\mathbf y$, $\ \|\mathbf y\|_\infty \le \gamma_1$<br>$\mathbf w_1 = \mathrm{HighBits}(\mathbf A\mathbf y)$</div><div class="arrow">$\mathbf w_1$ ⟶</div><div class="empty"></div>
+      <div class="empty"></div><div class="arrow">⟵ $c$</div><div class="cell">random $c$ with $\tau$ coefficients $\pm1$ (the <span class="term" data-term="challenge">challenge</span>)</div>
       <div class="cell">$\mathbf z = \mathbf y + c\,\mathbf s_1$<br><strong>abort</strong> if $\mathbf z$ would leak $\mathbf s_1$</div><div class="arrow">$\mathbf z$ ⟶</div><div class="cell">accept iff $\mathbf z$ short and $\mathrm{HighBits}(\mathbf A\mathbf z - c\mathbf t) = \mathbf w_1$</div>
     </div>
   </div>
-  <p>The <strong>Fiat–Shamir transform</strong> removes the interaction: the challenge becomes $c = H(\mu \,\|\, \mathbf w_1)$ where $\mu$ is a hash of the message.
+  <p>The <span class="term" data-term="fiat-shamir"><strong>Fiat–Shamir transform</strong></span> removes the interaction: the challenge becomes $c = H(\mu \,\|\, \mathbf w_1)$ where $\mu$ is a hash of the message.
   Because the prover may <em>abort</em> and retry with a fresh $\mathbf y$, only the accepted transcripts are ever published —
   that is where the name comes from (Lyubashevsky, 2009).</p>
   <p><strong>Why abort?</strong> $\mathbf z = \mathbf y + c\mathbf s_1$ is a uniform box shifted by $c\mathbf s_1$. Near the edges of the box, the shift is visible
   and leaks $\mathbf s_1$. If we only output $\mathbf z$ when it lies in a smaller box of radius $\gamma_1 - \beta$, then for <em>every</em> possible shift
   $|c s_1| \le \beta$ the smaller box is fully covered, so the output is exactly uniform on it — independent of the secret.</p>
 
+  <div class="card example">
+    <div class="card-title">Dice-sized example</div>
+    <p>Secret shift $s$ is either $+1$ or $-1$. Mask $y$ is uniform in $\{-5,\dots,5\}$ (11 values). We publish $z = y + s$.</p>
+    <ul>
+      <li>If $s = +1$, then $z \in \{-4,\dots,6\}$. If $s = -1$, then $z \in \{-6,\dots,4\}$.</li>
+      <li>Seeing $z = 6$ <strong>proves</strong> $s = +1$. Seeing $z = -6$ proves $s = -1$. The edges leak!</li>
+      <li><strong>Rule:</strong> publish only if $|z| \le 4 = \gamma - \beta$ (here $\gamma = 5$, $\beta = 1$), otherwise pick a new $y$.</li>
+      <li>Now, for <em>either</em> secret, every value in $\{-4,\dots,4\}$ appears with probability exactly $1/9$. Nothing leaks.
+      Cost: we retry in $2$ out of $11$ cases.</li>
+    </ul>
+  </div>
   <div class="card" id="w-reject">
     <div class="card-title">Rejection sampling: watch the leak disappear</div>
     <p class="hint-text">One coefficient, toy sizes. Two different secrets produce shifts $+\delta$ and $-\delta$ of $cs_1$. We sample $y \in [-\gamma, \gamma]$ and plot $z = y + cs_1$ for both secrets.</p>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Uncheck <strong>rejection on</strong>: the blue bars and the orange outline are shifted apart. An observer can tell the secrets apart (statistical distance &gt; 0).</li><li>Turn rejection back on: both distributions sit exactly on top of each other (distance 0.0000).</li><li>Move <strong>δ</strong> above <strong>β</strong>: the leak returns. This is why β must bound ‖c·s₁‖∞.</li></ol></div>
     <div class="controls">
       <label>γ <input id="rej-gamma" type="range" min="10" max="60" value="30"> <span id="rej-gamma-v" class="mono"></span></label>
       <label>β (bound on |c·s|) <input id="rej-beta" type="range" min="1" max="25" value="10"> <span id="rej-beta-v" class="mono"></span></label>
@@ -187,21 +328,34 @@
 <!-- 5 -->
 <section id="keygen">
   <h2>5. Key generation</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p>Pick small secrets, multiply by a public random matrix, add small noise. Publish the result, but only its <em>top bits</em> to save space, together with a 32-byte seed from which anyone can regenerate the matrix.</p></div>
+
   <ol class="steps">
-    <li>Pick a 32-byte seed $\xi$ and expand: $(\rho, \rho', K) = H(\xi \,\|\, k \,\|\, \ell)$.</li>
-    <li>$\hat{\mathbf A} = \mathrm{ExpandA}(\rho) \in R_q^{k\times\ell}$ — sampled directly in the NTT domain by rejection from SHAKE128. Only the 32-byte seed $\rho$ is stored.</li>
-    <li>$(\mathbf s_1, \mathbf s_2) = \mathrm{ExpandS}(\rho')$ — coefficients uniform in $[-\eta, \eta]$.</li>
-    <li>$\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$.</li>
-    <li>$(\mathbf t_1, \mathbf t_0) = \mathrm{Power2Round}(\mathbf t, d)$, i.e. $\mathbf t = \mathbf t_1 \cdot 2^{d} + \mathbf t_0$ with $\mathbf t_0 \in (-2^{d-1}, 2^{d-1}]$.</li>
-    <li>$pk = (\rho, \mathbf t_1)$, $\ tr = H(pk)$, $\ sk = (\rho, K, tr, \mathbf s_1, \mathbf s_2, \mathbf t_0)$.</li>
+    <li>Pick a 32-byte seed $\xi$ and expand: $(\rho, \rho', K) = H(\xi \,\|\, k \,\|\, \ell)$.<details class="why"><summary>why?</summary>Everything is derived from one 32-byte seed, so the whole secret key could be stored in 32 bytes. Adding k and ℓ to the hash keeps keys of different parameter sets unrelated.</details></li>
+    <li>$\hat{\mathbf A} = \mathrm{ExpandA}(\rho) \in R_q^{k\times\ell}$ — sampled directly in the NTT domain by rejection from SHAKE128. Only the 32-byte seed $\rho$ is stored.<details class="why"><summary>why?</summary>Storing A would take 10–40 KB. A 32-byte seed regenerates it deterministically. A is truly random-looking, so nobody could have hidden a trapdoor in it.</details></li>
+    <li>$(\mathbf s_1, \mathbf s_2) = \mathrm{ExpandS}(\rho')$ — coefficients uniform in $[-\eta, \eta]$.<details class="why"><summary>why?</summary>The secrets must be small (|entry| ≤ η = 2 or 4) so that c·s stays small later, but random enough that guessing them is hopeless.</details></li>
+    <li>$\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$.<details class="why"><summary>why?</summary>This is an MLWE sample: t looks completely random, even though it hides the small s₁, s₂.</details></li>
+    <li><span class="term" data-term="power2round">Power2Round</span>: $(\mathbf t_1, \mathbf t_0) = \mathrm{Power2Round}(\mathbf t, d)$, i.e. $\mathbf t = \mathbf t_1 \cdot 2^{d} + \mathbf t_0$ with $\mathbf t_0 \in (-2^{d-1}, 2^{d-1}]$.<details class="why"><summary>why?</summary>Dropping the 13 low bits of each coefficient shrinks the public key from about 2.9 KB to 1.3 KB (ML-DSA-44).</details></li>
+    <li>$pk = (\rho, \mathbf t_1)$, $\ tr = H(pk)$, $\ sk = (\rho, K, tr, \mathbf s_1, \mathbf s_2, \mathbf t_0)$.<details class="why"><summary>why?</summary>tr = H(pk) is precomputed because every signature hashes it in.</details></li>
   </ol>
   <p><strong>The compression trick.</strong> Each coefficient of $\mathbf t$ has 23 bits; publishing only $\mathbf t_1$ (10 bits) cuts the public
   key by more than half. The cost: the verifier can only compute $\mathbf A\mathbf z - c\,\mathbf t_1 2^d$, which is off by $c\,\mathbf t_0$.
   This error is handled by <em>hints</em> (Section 7). Revealing $\mathbf t_0$ would not hurt security — it is treated as public in the proof — it is dropped only for size.</p>
 
+  <div class="card example">
+    <div class="card-title">Worked example: Power2Round of r = 1 234 567</div>
+    <ol class="calc">
+      <li>Divide by $2^{13} = 8192$: $\ 1\,234\,567 / 8192 \approx 150.7$.</li>
+      <li>We want the remainder to be <em>centered</em>, in $(-4096, 4096]$, so round to the nearest multiple: $151 \cdot 8192 = 1\,236\,992$.</li>
+      <li>Remainder: $r_0 = 1\,234\,567 - 1\,236\,992 = -2425$. High part: $r_1 = 151$.</li>
+      <li>Check: $151\cdot 8192 + (-2425) = 1\,234\,567$ ✔. Publish $r_1 = 151$ (10 bits), keep $r_0$ (13 bits).</li>
+    </ol>
+    <p>Decompose is the same idea with bucket size $2\gamma_2$ instead of $2^{13}$. It is used on $\mathbf w$ during signing.</p>
+  </div>
   <div class="card" id="w-round">
     <div class="card-title">Power2Round and Decompose on a single coefficient</div>
     <p class="hint-text">Two different ways to split an integer $r \in \mathbb Z_q$ into high and low parts. Power2Round uses the power of two $2^d$ (for $\mathbf t$); Decompose uses $2\gamma_2$, which divides $q-1$ (for $\mathbf w$), plus a special case at the top end.</p>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Move the slider: the dot moves inside its bucket. $r_1$ says <em>which bucket</em> and $r_0$ (the arrow) says <em>where inside</em>.</li><li>Type 8380416 (= q − 1) to see the special case at the top end.</li><li>Switch $\gamma_2$: buckets get wider for ML-DSA-65/87.</li></ol></div>
     <div class="controls">
       <label>r <input id="rnd-r" type="range" min="0" max="8380416" value="1234567" style="width:320px"></label>
       <input id="rnd-rn" type="number" min="0" max="8380416" value="1234567" style="width:120px">
@@ -215,18 +369,20 @@
 <!-- 6 -->
 <section id="sign">
   <h2>6. Signing</h2>
-  <p>Input: secret key, message $M$. In ML-DSA the signer also mixes in 32 fresh random bytes $rnd$ (“hedged” signing); setting $rnd = 0^{32}$
+  <div class="plain"><div class="plain-label">In plain words</div><p>Repeat until success: <strong>(1)</strong> pick a fresh mask $\mathbf y$; <strong>(2)</strong> commit to the high bits of $\mathbf A\mathbf y$; <strong>(3)</strong> hash message and commitment into a small challenge $c$; <strong>(4)</strong> answer $\mathbf z = \mathbf y + c\,\mathbf s_1$; <strong>(5)</strong> if anything could leak information, throw everything away and go back to (1). On average this takes 4–5 tries, a few milliseconds.</p><p>Click “why?” under any step for the reason behind it.</p></div>
+
+  <p>Input: secret key, message $M$. In ML-DSA the signer also mixes in 32 fresh random bytes $rnd$ (“<span class="term" data-term="hedged">hedged</span>” signing); setting $rnd = 0^{32}$
   gives the deterministic variant.</p>
   <ol class="steps" id="sign-steps">
-    <li>$\mu = H(tr \,\|\, M')$ — binds the signature to the public key and message ($M'$ includes a context string).</li>
-    <li>$\rho'' = H(K \,\|\, rnd \,\|\, \mu)$; set counter $\kappa = 0$.</li>
-    <li><strong>Loop:</strong> $\mathbf y = \mathrm{ExpandMask}(\rho'', \kappa)$ with coefficients in $(-\gamma_1, \gamma_1]$.</li>
-    <li>$\mathbf w = \mathbf A\mathbf y$, $\ \mathbf w_1 = \mathrm{HighBits}(\mathbf w, 2\gamma_2)$.</li>
-    <li>$\tilde c = H(\mu \,\|\, \mathbf w_1)$, $\ c = \mathrm{SampleInBall}(\tilde c)$ — exactly $\tau$ coefficients are $\pm 1$.</li>
-    <li>$\mathbf z = \mathbf y + c\,\mathbf s_1$, $\ \mathbf r_0 = \mathrm{LowBits}(\mathbf w - c\,\mathbf s_2)$.</li>
-    <li><strong>Reject</strong> if $\|\mathbf z\|_\infty \ge \gamma_1 - \beta$ (would leak $\mathbf s_1$) or $\|\mathbf r_0\|_\infty \ge \gamma_2 - \beta$ (would leak $\mathbf s_2$ / break correctness).</li>
-    <li>$\mathbf h = \mathrm{MakeHint}(-c\mathbf t_0,\ \mathbf w - c\mathbf s_2 + c\mathbf t_0)$. <strong>Reject</strong> if $\|c\mathbf t_0\|_\infty \ge \gamma_2$ or $\mathbf h$ has more than $\omega$ ones.</li>
-    <li>Otherwise output $\sigma = (\tilde c, \mathbf z, \mathbf h)$; else $\kappa \mathrel{+}= \ell$ and go back to step 3.</li>
+    <li>$\mu = H(tr \,\|\, M')$ — binds the signature to the public key and message ($M'$ includes a context string).<details class="why"><summary>why?</summary>Hashing the public key in ties the signature to this key: nobody can later claim it verifies under a different key.</details></li>
+    <li>$\rho'' = H(K \,\|\, rnd \,\|\, \mu)$; set counter $\kappa = 0$.<details class="why"><summary>why?</summary>The mask seed depends on a secret K, fresh randomness and the message. Even with a broken random number generator, different messages never share a mask y (sharing would leak the key; see Section 11).</details></li>
+    <li><strong>Loop:</strong> $\mathbf y = \mathrm{ExpandMask}(\rho'', \kappa)$ with coefficients in $(-\gamma_1, \gamma_1]$.<details class="why"><summary>why?</summary>y (entries up to 2¹⁷) is huge compared to c·s₁ (entries at most β = 78), so it hides it like a big haystack hides a needle.</details></li>
+    <li>$\mathbf w = \mathbf A\mathbf y$, $\ \mathbf w_1 = \mathrm{HighBits}(\mathbf w, 2\gamma_2)$ (<span class="term" data-term="decompose">Decompose</span>).<details class="why"><summary>why?</summary>Only the high bits are committed. The verifier cannot recompute w exactly (it gets w − c·s₂), but it can recompute its high bits.</details></li>
+    <li>$\tilde c = H(\mu \,\|\, \mathbf w_1)$, $\ c = \mathrm{SampleInBall}(\tilde c)$ — exactly $\tau$ coefficients are $\pm 1$.<details class="why"><summary>why?</summary>c is small (only τ entries ±1) so c·s₁ stays small, yet there are more than 2¹⁹² possible c, so a forger cannot guess it in advance.</details></li>
+    <li>$\mathbf z = \mathbf y + c\,\mathbf s_1$, $\ \mathbf r_0 = \mathrm{LowBits}(\mathbf w - c\,\mathbf s_2)$.<details class="why"><summary>why?</summary>z is the actual answer. Without y it would be just c·s₁, and dividing by c would reveal the secret.</details></li>
+    <li><strong>Reject</strong> if $\|\mathbf z\|_\infty \ge \gamma_1 - \beta$ (would leak $\mathbf s_1$) or $\|\mathbf r_0\|_\infty \ge \gamma_2 - \beta$ (would leak $\mathbf s_2$ / break correctness).<details class="why"><summary>why?</summary>This is exactly the dice example of Section 4, applied to all 1024+ coefficients at once.</details></li>
+    <li>$\mathbf h = \mathrm{MakeHint}(-c\mathbf t_0,\ \mathbf w - c\mathbf s_2 + c\mathbf t_0)$. <strong>Reject</strong> if $\|c\mathbf t_0\|_\infty \ge \gamma_2$ or $\mathbf h$ has more than $\omega$ ones.<details class="why"><summary>why?</summary>The verifier only has the rounded t₁, so its computation is off by c·t₀. The hint bits repair that (Section 7). Too many hints would make the signature too long.</details></li>
+    <li>Otherwise output $\sigma = (\tilde c, \mathbf z, \mathbf h)$; else $\kappa \mathrel{+}= \ell$ and go back to step 3.<details class="why"><summary>why?</summary>c̃ is only 32–64 bytes. z (and the short hint list) make up most of the 2–4.6 KB.</details></li>
   </ol>
   <p><strong>Why the $\mathbf r_0$ check?</strong> The verifier sees $\mathbf A\mathbf z - c\mathbf t = \mathbf w - c\mathbf s_2$, not $\mathbf w$. Subtracting the small $c\mathbf s_2$
   must not change the high bits. If $\|\mathrm{LowBits}(\mathbf w - c\mathbf s_2)\|_\infty &lt; \gamma_2 - \beta$, then $\mathbf w$ and $\mathbf w - c\mathbf s_2$ sit in the same
@@ -237,11 +393,13 @@
 <!-- 7 -->
 <section id="verify">
   <h2>7. Verification &amp; hints</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p>The verifier rebuilds the commitment from public data: $\mathbf A\mathbf z - c\,\mathbf t$ equals $\mathbf A\mathbf y$ up to small noise. Taking the high bits removes the small noise. If hashing the rebuilt commitment with the message gives back $\tilde c$, the signature is valid.</p><p class="analogy"><strong><span class="term" data-term="hint">Hints</span> in one picture:</strong> round prices to the nearest 10. 47 and 52 both round to 50, and a small change does nothing. But 44 → 40 while 46 → 50: <em>near a boundary</em>, a tiny change flips the rounded value. The verifier’s value is off by a tiny amount ($c\,\mathbf t_0$), so for a few coefficients that sit near a boundary the rounding comes out wrong. The hint is <strong>one bit per coefficient: “yes, it flipped, move one bucket”</strong>.</p></div>
+
   <ol class="steps">
-    <li>$\mu = H(H(pk) \,\|\, M')$, $\ c = \mathrm{SampleInBall}(\tilde c)$.</li>
-    <li>$\mathbf w'_{\text{approx}} = \mathbf A\mathbf z - c\,\mathbf t_1 \cdot 2^d$ $\ \big(= \mathbf w - c\mathbf s_2 + c\mathbf t_0\big)$.</li>
-    <li>$\mathbf w_1' = \mathrm{UseHint}(\mathbf h, \mathbf w'_{\text{approx}})$.</li>
-    <li>Accept iff $\|\mathbf z\|_\infty &lt; \gamma_1 - \beta$, $\ \tilde c = H(\mu \,\|\, \mathbf w_1')$, and $\#\mathbf h \le \omega$.</li>
+    <li>$\mu = H(H(pk) \,\|\, M')$, $\ c = \mathrm{SampleInBall}(\tilde c)$.<details class="why"><summary>why?</summary>Same computation as the signer, so c can be rebuilt from the short c̃ in the signature.</details></li>
+    <li>$\mathbf w'_{\text{approx}} = \mathbf A\mathbf z - c\,\mathbf t_1 \cdot 2^d$ $\ \big(= \mathbf w - c\mathbf s_2 + c\mathbf t_0\big)$.<details class="why"><summary>why?</summary>Substitute z = y + c·s₁: the c·A·s₁ inside A·z cancels against c·t, leaving A·y minus small terms.</details></li>
+    <li>$\mathbf w_1' = \mathrm{UseHint}(\mathbf h, \mathbf w'_{\text{approx}})$.<details class="why"><summary>why?</summary>Hints fix the few coefficients where the small error c·t₀ crossed a rounding boundary.</details></li>
+    <li>Accept iff $\|\mathbf z\|_\infty &lt; \gamma_1 - \beta$, $\ \tilde c = H(\mu \,\|\, \mathbf w_1')$, and $\#\mathbf h \le \omega$.<details class="why"><summary>why?</summary>Matching hash = the verifier reproduced the very commitment the signer hashed. Doing that with a short z is exactly what requires the secret (or solving MSIS).</details></li>
   </ol>
   <p><strong>Correctness.</strong> $\mathbf A\mathbf z - c\mathbf t_1 2^d = \mathbf A\mathbf y + c\mathbf A\mathbf s_1 - c(\mathbf t - \mathbf t_0) = \mathbf w - c\mathbf s_2 + c\mathbf t_0$.
   The verifier is missing the small term $c\mathbf t_0$. Adding a small value to a number can push it into the neighbouring bucket of size $2\gamma_2$.
@@ -252,6 +410,7 @@
   <div class="card" id="w-hint">
     <div class="card-title">MakeHint / UseHint on one coefficient</div>
     <p class="hint-text">The verifier knows $r$ (a coefficient of $\mathbf A\mathbf z - c\mathbf t_1 2^d$) but needs $\mathrm{HighBits}(r + z)$, where $z = -c\,t_0$ is a small offset only the signer knows. Since $|z| \le \gamma_2$, $r+z$ is at most one bucket away, so one bit suffices.</p>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Click <strong>Jump near a boundary</strong>: r + z crosses into the next bucket and the hint becomes 1.</li><li>Drag z toward 0: no crossing, hint 0.</li><li>In all cases UseHint(h, r) reproduces HighBits(r + z), with only one bit of help.</li></ol></div>
     <div class="controls">
       <label>r <input id="hint-r" type="range" min="0" max="8380416" value="190000" style="width:280px"></label>
       <label>z <input id="hint-z" type="range" min="-95232" max="95232" value="12000" style="width:220px"></label>
@@ -270,6 +429,7 @@
   Not constant-time. Educational only.</p></div>
   <div class="card" id="w-live">
     <div class="card-title">KeyGen → Sign → Verify</div>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Generate keys, Sign, Verify. The table shows every rejected attempt and <em>which</em> check failed.</li><li>Sign the same message several times: the number of attempts varies (average ≈ 4).</li><li>Tick <strong>deterministic</strong> and sign twice: you get the identical signature. Untick it: different signatures each time (hedged).</li><li>Use the red buttons to tamper and see exactly which verification check fails.</li></ol></div>
     <div class="controls">
       <label>Parameter set <select id="live-params"><option>ML-DSA-44</option><option>ML-DSA-65</option><option>ML-DSA-87</option></select></label>
       <button class="btn" id="live-keygen" type="button">1. Generate keys</button>
@@ -299,6 +459,8 @@
 <!-- 9 -->
 <section id="ntt">
   <h2>9. Speed: the Number Theoretic Transform</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p>Multiplying two 256-entry polynomials the schoolbook way costs $256^2 = 65\,536$ multiplications. The <span class="term" data-term="ntt">NTT</span> is the FFT, but with integers mod $q$ instead of complex numbers. It converts a polynomial into its <em>values at 256 special points</em>. In that form, multiplying two polynomials is just multiplying the 256 values entry by entry. Converting there and back costs about 1000 multiplications each way, roughly 25× faster overall.</p><p class="analogy">Same trick as multiplying big numbers fast: transform, multiply pointwise, transform back.</p></div>
+
   <p>$q = 8380417$ was chosen so that $q \equiv 1 \pmod{512}$. Then $\mathbb Z_q$ contains a primitive 512-th root of unity $\zeta = 1753$, and
   $$X^{256} + 1 = \prod_{i=0}^{255} \big(X - \zeta^{2\,\mathrm{brv}(i)+1}\big) \pmod q$$
   splits completely. By the Chinese Remainder Theorem, $R_q \cong \mathbb Z_q^{256}$: the NTT evaluates a polynomial at the 256 roots, after which
@@ -307,6 +469,7 @@
   roughly $\ell$ forward NTTs for $\mathbf y$, $k$ inverse NTTs for $\mathbf w$, and $k\ell$ pointwise products per attempt.</p>
   <div class="card" id="w-ntt">
     <div class="card-title">Schoolbook vs. NTT</div>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Slide n: schoolbook grows like n², the NTT almost linearly.</li><li>Run the benchmark: both methods give identical results, and the NTT is much faster.</li></ol></div>
     <div class="controls">
       <label>n = 2^<input id="ntt-logn" type="range" min="3" max="12" value="8"> <span id="ntt-n" class="mono"></span></label>
       <button class="btn" id="ntt-bench" type="button">Benchmark n = 256 in your browser</button>
@@ -319,6 +482,17 @@
 <!-- 10 -->
 <section id="security">
   <h2>10. Why is it secure?</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p>Security is a chain of three links. Break any one and the scheme breaks. Nobody knows how to break any of them.</p></div>
+
+  <div class="chain">
+    <div class="chain-item"><div class="chain-q">Can the key be recovered?</div><div class="chain-a">No. The public key looks random ⟸ <strong>MLWE</strong> is hard.</div></div>
+    <div class="chain-arrow">→</div>
+    <div class="chain-item"><div class="chain-q">Do signatures leak the key?</div><div class="chain-a">No. They can be simulated without the key ⟸ <strong>rejection sampling</strong>.</div></div>
+    <div class="chain-arrow">→</div>
+    <div class="chain-item"><div class="chain-q">Can someone forge?</div><div class="chain-a">Only by finding short vectors ⟸ <strong>SelfTargetMSIS</strong> is hard.</div></div>
+  </div>
+  <p style="font-size:.9rem;color:var(--muted)">Proof jargon used below: <span class="term" data-term="rom">ROM / QROM</span>, <span class="term" data-term="suf-cma">SUF-CMA</span>, <span class="term" data-term="forking">forking lemma</span>.</p>
+
   <h3>Key recovery ⟸ MLWE</h3>
   <p>The public key $(\mathbf A, \mathbf t)$ is an MLWE instance with secret $\mathbf s_1$ and error $\mathbf s_2$. If MLWE$_{k,\ell,\eta}$ is hard,
   $\mathbf t$ is indistinguishable from uniform, so in the security proof the public key can be replaced by a uniformly random one.</p>
@@ -346,7 +520,11 @@
 <!-- 11 -->
 <section id="attacks">
   <h2>11. Attacks</h2>
+  <div class="plain"><div class="plain-label">In plain words</div><p>There are two very different kinds of attack. <strong>Mathematical attacks</strong> try to solve the lattice problem directly. The best known ones need about $2^{123}$ operations even for the smallest parameter set, which is far out of reach. <strong>Implementation attacks</strong> leave the maths alone and steal the secret from a real device: by measuring power or timing (<span class="term" data-term="side-channel">side channels</span>), or by making it miscompute (<span class="term" data-term="fault">faults</span>). In practice, the second kind is the real danger.</p></div>
+
   <h3>11.1 Mathematical attacks: lattice reduction</h3>
+  <div class="plain"><div class="plain-label">In plain words</div><p><span class="term" data-term="bkz">BKZ</span> improves a bad lattice basis step by step, by solving small shortest-vector problems on blocks of $b$ consecutive vectors. A bigger block size $b$ gives a better basis, but the cost grows like $2^{0.292\,b}$. Breaking ML-DSA-44 needs $b \approx 423$, i.e. about $2^{123}$ operations. This conservative estimate is called <span class="term" data-term="core-svp">Core-SVP</span>.</p></div>
+
   <p>No known attack exploits the module/ring structure better than generic lattice algorithms. The best attacks embed the problem into a
   lattice of dimension ≈ $256(k+\ell)$ and run <strong>BKZ</strong> with block size $b$ until a short enough vector appears:</p>
   <ul>
@@ -359,6 +537,7 @@
   MLWE attack on the three parameter sets.</p>
   <div class="card" id="w-cost">
     <div class="card-title">Core-SVP cost vs. BKZ block size</div>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Move b to 423, 624, 863: the security levels of ML-DSA-44/65/87.</li><li>Compare classical vs. quantum: Grover-style speedups only shave about 10% off the exponent.</li></ol></div>
     <div class="controls">
       <label>block size b <input id="cost-b" type="range" min="100" max="1000" value="423" style="width:300px"> <span id="cost-bv" class="mono"></span></label>
     </div>
@@ -367,6 +546,8 @@
   </div>
 
   <h3>11.2 Implementation attacks</h3>
+  <div class="plain"><div class="plain-label">In plain words</div><p>Everything comes back to one line: $\mathbf z = \mathbf y + c\,\mathbf s_1$, where $\mathbf z$ and $c$ are public. It is like a one-time pad: if the attacker learns the pad $\mathbf y$, or sees the same pad used twice, the secret falls out with simple algebra. Two signatures with the same $\mathbf y$ give $\mathbf z_1 - \mathbf z_2 = (c_1 - c_2)\,\mathbf s_1$, so dividing by $c_1 - c_2$ reveals $\mathbf s_1$.</p></div>
+
   <p>The mathematics is sound; the practical danger lies in implementations. The key equation is
   $$\mathbf z = \mathbf y + c\,\mathbf s_1 .$$
   $\mathbf z$ and $c$ are public. <strong>Anything that leaks $\mathbf y$, or reuses it, leaks $\mathbf s_1$.</strong></p>
@@ -387,6 +568,7 @@
   <div class="card" id="w-fault">
     <div class="card-title">Attack demo: recover the secret from two signatures that share y</div>
     <p class="hint-text">We simulate a faulty ML-DSA-44 signer that uses the same mask $\mathbf y$ for two different messages. Both signatures are <em>valid</em>. The attacker uses only the public signatures.</p>
+    <div class="try"><span class="try-label">What to try</span><ol><li>Click <strong>Run attack</strong>. Each signature verifies fine on its own. The problem only shows up when the two are combined.</li><li>Compare the recovered and true s₁: every coefficient matches.</li></ol></div>
     <div class="controls">
       <label>message 1 <input id="fault-m1" type="text" value="Pay Alice 10 TL"></label>
       <label>message 2 <input id="fault-m2" type="text" value="Pay Bob 20 TL"></label>
@@ -413,9 +595,43 @@
   </table></div>
 </section>
 
+
+<!-- Glossary -->
+<section id="glossary">
+  <h2>13. Glossary</h2>
+  <p>Dotted-underlined words anywhere on the page show these definitions on hover or tap.</p>
+  <dl class="glossary">
+    <dt id="g-polynomial-ring">Polynomial ring R_q</dt><dd>All polynomials of degree below 256 with coefficients mod q, where X^256 is replaced by −1. Dilithium’s basic “numbers”.</dd>
+    <dt id="g-negacyclic">Negacyclic</dt><dd>Wrap-around with a sign flip: a term that goes past position n−1 comes back at the start with a minus sign, because X^n = −1.</dd>
+    <dt id="g-module">Module</dt><dd>A short vector of ring elements (here k or ℓ polynomials). Module lattices sit between plain lattices (LWE) and ring lattices (Ring-LWE).</dd>
+    <dt id="g-infinity-norm">Infinity norm ‖·‖∞</dt><dd>The largest absolute value of any coefficient, after writing coefficients in (−q/2, q/2]. “How big is the biggest entry?”</dd>
+    <dt id="g-lattice">Lattice</dt><dd>All integer combinations of some basis vectors: a regular grid of points in n-dimensional space.</dd>
+    <dt id="g-mlwe">MLWE (Module Learning With Errors)</dt><dd>Given A and t = A·s₁ + s₂ with small s₁, s₂, find s₁ (or tell t apart from random). Protects Dilithium’s secret key.</dd>
+    <dt id="g-msis">MSIS (Module Short Integer Solution)</dt><dd>Given random A, find a short non-zero x with A·x = 0 mod q. Protects against forgeries.</dd>
+    <dt id="g-selftarget-msis">SelfTargetMSIS</dt><dd>MSIS variant involving a hash: find short (z, c, u) with H(μ ‖ A·z + u − c·t) = c. Exactly what a forger has to do.</dd>
+    <dt id="g-babai">Babai rounding</dt><dd>Write a target in the basis coordinates and round them to integers. Finds the closest lattice point only if the basis is good.</dd>
+    <dt id="g-bkz">BKZ</dt><dd>Block Korkine–Zolotarev lattice reduction. Improves a basis by solving SVP in blocks of size b. The best generic attack tool.</dd>
+    <dt id="g-core-svp">Core-SVP</dt><dd>Conservative cost estimate: the cost of one SVP call in dimension b, 2^(0.292 b) classically and 2^(0.265 b) quantumly.</dd>
+    <dt id="g-fiat-shamir">Fiat–Shamir transform</dt><dd>Turns an interactive proof into a signature by replacing the verifier’s random challenge with a hash of the message and commitment.</dd>
+    <dt id="g-rejection-sampling">Rejection sampling</dt><dd>Generate a candidate and publish it only if it passes a test, otherwise retry. Here it makes z independent of the secret.</dd>
+    <dt id="g-mask">Mask y</dt><dd>Fresh random vector (entries up to γ₁) that hides c·s₁ inside z. Must never be reused or leaked.</dd>
+    <dt id="g-challenge">Challenge c</dt><dd>Polynomial with exactly τ entries ±1 and the rest 0, derived from a hash of the message and commitment.</dd>
+    <dt id="g-hint">Hint</dt><dd>One bit per coefficient telling the verifier whether a small error pushed a value into the neighbouring rounding bucket.</dd>
+    <dt id="g-power2round">Power2Round</dt><dd>Splits r into r₁·2^d + r₀ with r₀ centered. Used to shorten the public key t.</dd>
+    <dt id="g-decompose">Decompose / HighBits / LowBits</dt><dd>Splits r into r₁·2γ₂ + r₀ with r₀ centered. Used for the commitment w.</dd>
+    <dt id="g-ntt">NTT (Number Theoretic Transform)</dt><dd>FFT over integers mod q. Turns polynomial multiplication into 256 independent multiplications.</dd>
+    <dt id="g-rom">ROM / QROM</dt><dd>Random Oracle Model: the proof treats the hash as a truly random function. QROM: the same, but the attacker may query the hash in quantum superposition.</dd>
+    <dt id="g-suf-cma">SUF-CMA</dt><dd>Strong unforgeability under chosen-message attack: even after seeing signatures on chosen messages, you cannot produce any new valid (message, signature) pair, not even a new signature on an old message.</dd>
+    <dt id="g-forking">Forking lemma</dt><dd>Proof technique: rewind a forger and give it a different hash answer, obtaining two related forgeries that solve the hard problem.</dd>
+    <dt id="g-hedged">Hedged signing</dt><dd>Signing that mixes fresh randomness (rnd) with secret-derived randomness: safe even if one of the two is weak.</dd>
+    <dt id="g-side-channel">Side-channel attack</dt><dd>Recovering secrets from physical effects of a computation: timing, power consumption, electromagnetic emission.</dd>
+    <dt id="g-fault">Fault attack</dt><dd>Deliberately disturbing a device (voltage or clock glitch, laser) so it computes something wrong that leaks the secret.</dd>
+  </dl>
+</section>
+
 <!-- 13 -->
 <section id="refs">
-  <h2>13. References</h2>
+  <h2>14. References</h2>
   <ol class="refs">
     <li>NIST, <a href="https://doi.org/10.6028/NIST.FIPS.204">FIPS 204: Module-Lattice-Based Digital Signature Standard</a>, 2024.</li>
     <li>L. Ducas, E. Kiltz, T. Lepoint, V. Lyubashevsky, P. Schwabe, G. Seiler, D. Stehlé. <em>CRYSTALS-Dilithium: A Lattice-Based Digital Signature Scheme.</em> TCHES 2018(1).</li>

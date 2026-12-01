@@ -14,6 +14,7 @@ how it works, why it is secure, and how it is attacked.
 | Fiat–Shamir with aborts | rejection sampling histogram (watch the leak disappear) |
 | Key generation | Power2Round / Decompose on a single coefficient |
 | Verification & hints | MakeHint / UseHint on a number line |
+| Glossary | hover/tap any dotted term for a plain-language definition |
 | Live demo | real-size ML-DSA-44/65/87 KeyGen → Sign → Verify, with rejected attempts and tampering |
 | NTT | schoolbook vs NTT cost and an in-browser benchmark |
 | Attacks | Core-SVP cost vs. BKZ block size; nonce-reuse / fault attack that recovers s₁ |
