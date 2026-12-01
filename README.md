@@ -3,7 +3,11 @@
 An interactive, browser-based explanation of **CRYSTALS-Dilithium / ML-DSA (FIPS 204)** —
 how it works, why it is secure, and how it is attacked.
 
-**Live site:** https://kaplanhalil.github.io/dilithium-interactive/
+**Live site:** https://kaplanhalil.github.io/dilithium-interactive/ (English) · https://kaplanhalil.github.io/dilithium-interactive/tr.html (Türkçe)
+
+The page has an English / Türkçe switch at the top of the side menu; the choice is remembered.
+`index.html` is the English page and `tr.html` the Turkish one (same structure and element ids). Widget output strings in
+`js/widgets.js` use `L(en, tr)` and follow the page's `lang` attribute.
 
 ## What's inside
 

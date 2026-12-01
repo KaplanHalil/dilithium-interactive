@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dilithium Interactive</title>
+<meta name="description" content="CRYSTALS-Dilithium / ML-DSA (FIPS 204) için etkileşimli, uygulamalı anlatım: nasıl çalışır, neden güvenlidir, nasıl saldırılır.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="css/style.css">
+<link rel="alternate" hreflang="en" href="index.html">
+<script>try { if (localStorage.getItem('dil-lang') === 'en') location.replace('index.html' + location.hash); } catch (e) {}</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%232f5bd3'/><g fill='white'><circle cx='9' cy='9' r='2.2'/><circle cx='23' cy='9' r='2.2'/><circle cx='16' cy='16' r='2.2'/><circle cx='9' cy='23' r='2.2'/><circle cx='23' cy='23' r='2.2'/></g></svg>">
+</head>
+<body>
+<div class="layout">
+<nav class="toc" id="toc">
+  <div class="brand">Dilithium Interactive</div>
+  <div class="sub">ML-DSA · FIPS 204</div>
+  <div class="lang-switch" role="group" aria-label="Dil"><a href="index.html" data-lang="en" lang="en">English</a><a href="tr.html" data-lang="tr" class="active" aria-current="true">Türkçe</a></div>
+  <ol>
+    <li><a href="#overview">Genel bakış</a></li>
+    <li><a href="#ring">R<sub>q</sub> halkası</a></li>
+    <li><a href="#hardness">MLWE ve MSIS</a></li>
+    <li><a href="#fsa">Fiat–Shamir with aborts</a></li>
+    <li><a href="#keygen">Anahtar üretimi</a></li>
+    <li><a href="#sign">İmzalama</a></li>
+    <li><a href="#verify">Doğrulama ve hint’ler</a></li>
+    <li><a href="#live">Canlı demo</a></li>
+    <li><a href="#ntt">NTT</a></li>
+    <li><a href="#security">Güvenlik</a></li>
+    <li><a href="#attacks">Saldırılar</a></li>
+    <li><a href="#mldsa">Dilithium → ML-DSA</a></li>
+    <li><a href="#glossary">Sözlük</a></li>
+    <li><a href="#refs">Kaynaklar</a></li>
+  </ol>
+  <button class="theme-btn" id="themeBtn" type="button">Temayı değiştir</button>
+</nav>
+
+<main>
+<header class="hero">
+  <span class="pill">Kuantum sonrası</span><span class="pill">Kafes tabanlı</span><span class="pill">FIPS 204</span>
+  <h1>Dilithium’u Anlamak</h1>
+  <p class="lead">NIST tarafından <strong>ML-DSA</strong> adıyla standartlaştırılan CRYSTALS-Dilithium’un uygulamalı bir turu:
+  içinde yaşadığı cebir, dayandığı zor problemler, akıllıca sıkıştırma hileleri ve dayanması gereken saldırılar.
+  Her araç tarayıcında gerçek kod çalıştırır.</p>
+</header>
+
+<!-- 1 -->
+<section id="overview">
+  <h2>1. Genel bakış</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Dijital imza şunu kanıtlamanı sağlar: <em>“bu açık anahtarın sahibi tam olarak bu mesajı onayladı.”</em> Dilithium bunu <strong>küçük sayılardan</strong> oluşan bir sırla yapar. Açık anahtar, bu sırrın büyük rastgele bir matrisle çarpılıp üstüne biraz gürültü eklenmesiyle elde edilir. Bunu hesaplamak kolaydır, ama geri çözmenin kuantum bilgisayarla bile imkânsız olduğuna inanılır.</p><p>İmzalamak için taze, rastgele bir <strong>maske</strong> seçersin, mesajı hash’leyerek küçük bir <strong>challenge</strong> (meydan okuma) elde edersin ve <em>maske + challenge × sır</em> değerini yayımlarsın. Maske sırrı gizler; doğrulayıcı ise cevabı yalnızca açık verilerle kontrol edebilir.</p><p class="analogy">Benzetme: sana “734 = (rastgele bir sayı) + (sırrım)” dersem, rastgele sayı yeterince büyük olduğu ve <em>asla tekrar kullanılmadığı</em> sürece sırrım hakkında hiçbir şey öğrenmezsin. Sitenin geri kalanı bunun kafeslerle güvenli biçimde nasıl yapıldığını anlatıyor.</p></div>
+
+  <p>Dilithium, güvenliği <em>modül kafesleri</em> (module lattices) üzerindeki kafes problemlerinin zorluğuna dayanan bir dijital imza şemasıdır.
+  Ducas, Kiltz, Lepoint, Lyubashevsky, Schwabe, Seiler ve Stehlé tarafından tasarlandı, 2022’de NIST tarafından seçildi ve
+  Ağustos 2024’te <strong>FIPS 204 (ML-DSA)</strong> olarak yayımlandı.</p>
+  <p>Tasarım tek cümlede: <em>bir polinom halkası üzerinde Schnorr benzeri bir kimlik doğrulama protokolü; <strong>rejection sampling</strong>
+  (“Fiat–Shamir with aborts”) ile sıfır bilgili hale getirilmiş; açık anahtarın düşük anlamlı bitleri atılıp oluşan hasar <strong>hint</strong>’lerle
+  onarılarak küçültülmüş.</em></p>
+
+  <div class="callout">
+    <p><strong>Sezgi.</strong> Açık anahtar: rastgele bir $\mathbf A$ matrisi ve küçük sırlarla $\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$.
+    İmza, öyle <em>kısa</em> bir $\mathbf z$ vektörüdür ki $\mathbf A\mathbf z - c\,\mathbf t$’nin “yüksek bitleri”, mesajla birlikte hash’lenerek $c$ challenge’ını
+    üreten $\mathbf w$ taahhüdünün (commitment) yüksek bitleriyle aynıdır. $\mathbf s_1$’i bilmeden kısa bir $\mathbf z$ üretmek, bir kafes problemini çözmek demektir.</p>
+  </div>
+  <div class="card">
+    <div class="card-title">Tek diyagramda büyük resim</div>
+    <p class="hint-text"><span class="key-secret">Kırmızı</span> = gizli, <span class="key-public">yeşil</span> = açık. Her sütunu yukarıdan aşağı oku.</p>
+    <div class="diagram-wrap">
+    <svg class="diagram" viewBox="0 0 840 400" role="img" aria-label="Anahtar üretimi, imzalama ve doğrulama akışı">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-head"/></marker></defs>
+      <text x="135" y="22" class="dg-h" text-anchor="middle">1. Anahtar üretimi (bir kez)</text>
+      <text x="420" y="22" class="dg-h" text-anchor="middle">2. İmzalama (her mesaj)</text>
+      <text x="705" y="22" class="dg-h" text-anchor="middle">3. Doğrulama (herkes)</text>
+
+      <rect x="15" y="40" width="240" height="38" rx="7" class="dg-pub"/><text x="135" y="64" class="dg-t" text-anchor="middle">rastgele A matrisi (32 bayt tohumdan)</text>
+      <rect x="15" y="98" width="240" height="38" rx="7" class="dg-sec"/><text x="135" y="122" class="dg-t" text-anchor="middle">küçük sırlar s₁, s₂ (elemanlar −2…2)</text>
+      <rect x="15" y="156" width="240" height="38" rx="7" class="dg-box"/><text x="135" y="180" class="dg-t" text-anchor="middle">t = A·s₁ + s₂</text>
+      <rect x="15" y="214" width="240" height="38" rx="7" class="dg-pub"/><text x="135" y="238" class="dg-t" text-anchor="middle">açık anahtar: A’nın tohumu, t₁ (t’nin yüksek bitleri)</text>
+      <rect x="15" y="272" width="240" height="38" rx="7" class="dg-sec"/><text x="135" y="296" class="dg-t" text-anchor="middle">gizli anahtar: s₁, s₂, t₀ (t’nin düşük bitleri)</text>
+      <path d="M135 78 V96 M135 136 V154 M135 194 V212" class="dg-a"/>
+
+      <rect x="300" y="40" width="240" height="38" rx="7" class="dg-box"/><text x="420" y="64" class="dg-t" text-anchor="middle">taze rastgele maske y seç (büyük)</text>
+      <rect x="300" y="98" width="240" height="38" rx="7" class="dg-box"/><text x="420" y="122" class="dg-t" text-anchor="middle">taahhüt w₁ = HighBits(A·y)</text>
+      <rect x="300" y="156" width="240" height="38" rx="7" class="dg-box"/><text x="420" y="180" class="dg-t" text-anchor="middle">challenge c = Hash(mesaj, w₁)</text>
+      <rect x="300" y="214" width="240" height="38" rx="7" class="dg-sec"/><text x="420" y="238" class="dg-t" text-anchor="middle">cevap z = y + c·s₁</text>
+      <rect x="300" y="272" width="240" height="38" rx="7" class="dg-warn"/><text x="420" y="296" class="dg-t" text-anchor="middle">yayımlamak güvenli mi? (z küçük, …)</text>
+      <rect x="300" y="340" width="240" height="38" rx="7" class="dg-pub"/><text x="420" y="364" class="dg-t" text-anchor="middle">imza σ = (c̃, z, h)</text>
+      <path d="M420 78 V96 M420 136 V154 M420 194 V212 M420 252 V270 M420 310 V338" class="dg-a"/>
+      <path d="M300 291 H282 V59 H298" class="dg-a dg-loop"/>
+      <text x="276" y="180" class="dg-s" text-anchor="middle" transform="rotate(-90 276 180)">hayır → tekrar dene (≈4×)</text>
+      <text x="428" y="331" class="dg-s">evet</text>
+
+      <rect x="585" y="40" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="64" class="dg-t" text-anchor="middle">z küçük mü?</text>
+      <rect x="585" y="98" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="122" class="dg-t" text-anchor="middle">A·z − c·t  ( = A·y − c·s₂ ≈ A·y )</text>
+      <rect x="585" y="156" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="180" class="dg-t" text-anchor="middle">HighBits (+ hint h) → w₁′</text>
+      <rect x="585" y="214" width="240" height="38" rx="7" class="dg-box"/><text x="705" y="238" class="dg-t" text-anchor="middle">Hash(mesaj, w₁′) = c̃ ?</text>
+      <rect x="585" y="272" width="240" height="38" rx="7" class="dg-pub"/><text x="705" y="296" class="dg-t" text-anchor="middle">ikisi de evet → imza geçerli ✔</text>
+      <path d="M705 78 V96 M705 136 V154 M705 194 V212 M705 252 V270" class="dg-a"/>
+      <path d="M540 359 H562 V117 H583" class="dg-a dg-dash"/>
+      <text x="566" y="390" class="dg-s">σ doğrulayıcıya gider</text>
+    </svg>
+    </div>
+    <p style="font-size:.92rem">Bütün şema tek bir satıra dayanır: <strong>$\mathbf z = \mathbf y + c\,\mathbf s_1$</strong>. $\mathbf A\mathbf z - c\,\mathbf t = \mathbf A\mathbf y - c\,\mathbf s_2$ olduğu için
+    doğrulayıcı, $\mathbf y$’yi ya da $\mathbf s_1$’i hiç görmeden $\mathbf A\mathbf y$ taahhüdünün (yüksek bitlerini) yeniden kurabilir.</p>
+  </div>
+
+
+  <h3>Parametre setleri</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Parametre</th><th class="num">ML-DSA-44</th><th class="num">ML-DSA-65</th><th class="num">ML-DSA-87</th><th>Sade bir dille</th></tr></thead>
+    <tbody>
+      <tr><td>NIST güvenlik kategorisi</td><td class="num">2</td><td class="num">3</td><td class="num">5</td><td class="meaning">2 ≈ SHA-256 çakışması, 3 ≈ AES-192, 5 ≈ AES-256</td></tr>
+      <tr><td>$q$ (modül)</td><td class="num" colspan="3" style="text-align:center">8380417 = 2<sup>23</sup> − 2<sup>13</sup> + 1</td><td class="meaning">tüm aritmetik bu asal sayıya göre mod alınarak yapılır</td></tr>
+      <tr><td>$n$ (halka derecesi)</td><td class="num" colspan="3" style="text-align:center">256</td><td class="meaning">her polinom 256 sayıdan oluşan bir listedir</td></tr>
+      <tr><td>$d$ ($\mathbf t$’den atılan bit sayısı)</td><td class="num" colspan="3" style="text-align:center">13</td><td class="meaning">t’nin açık anahtara konmayan düşük bitleri</td></tr>
+      <tr><td>$(k,\ell)$ matris boyutları</td><td class="num">(4, 4)</td><td class="num">(6, 5)</td><td class="num">(8, 7)</td><td class="meaning">A, polinomlardan oluşan k × ℓ’lik bir tablodur</td></tr>
+      <tr><td>$\eta$ (gizli katsayı sınırı)</td><td class="num">2</td><td class="num">4</td><td class="num">2</td><td class="meaning">gizli elemanlar {−η, …, η} aralığındadır</td></tr>
+      <tr><td>$\tau$ (challenge’daki ±1 sayısı)</td><td class="num">39</td><td class="num">49</td><td class="num">60</td><td class="meaning">c’nin τ elemanı ±1, geri kalanı 0</td></tr>
+      <tr><td>$\beta = \tau\eta$</td><td class="num">78</td><td class="num">196</td><td class="num">120</td><td class="meaning">c·s’nin olabilecek en büyük elemanı</td></tr>
+      <tr><td>$\gamma_1$ (maske aralığı)</td><td class="num">2<sup>17</sup></td><td class="num">2<sup>19</sup></td><td class="num">2<sup>19</sup></td><td class="meaning">maske elemanları (−γ₁, γ₁] aralığındadır</td></tr>
+      <tr><td>$\gamma_2$ (düşük bit yuvarlaması)</td><td class="num">(q−1)/88</td><td class="num">(q−1)/32</td><td class="num">(q−1)/32</td><td class="meaning">yuvarlama kovalarının genişliği 2γ₂</td></tr>
+      <tr><td>$\omega$ (en fazla hint biri)</td><td class="num">80</td><td class="num">55</td><td class="num">75</td><td class="meaning">en fazla ω hint biti 1 olabilir</td></tr>
+      <tr><td>Açık anahtar (bayt)</td><td class="num">1312</td><td class="num">1952</td><td class="num">2592</td><td class="meaning">yayımladığın</td></tr>
+      <tr><td>İmza (bayt)</td><td class="num">2420</td><td class="num">3309</td><td class="num">4627</td><td class="meaning">her mesajla gönderdiğin</td></tr>
+      <tr><td>Gizli anahtar (bayt)</td><td class="num">2560</td><td class="num">4032</td><td class="num">4896</td><td class="meaning">sakladığın (32 bayttan yeniden üretilebilir)</td></tr>
+      <tr><td>Beklenen imzalama tekrarı</td><td class="num">4.25</td><td class="num">5.1</td><td class="num">3.85</td><td class="meaning">kabul edilene kadar ortalama deneme sayısı</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Notasyon kopya kâğıdı</div>
+    <p class="hint-text">Bunu başka bir sekmede açık tut. Bu sitedeki her sembol bunlardan biridir.</p>
+    <div class="table-wrap"><table class="cheat">
+      <thead><tr><th>Sembol</th><th>Nedir</th><th>Şöyle düşün</th></tr></thead>
+      <tbody>
+        <tr><td>$R_q$</td><td>derecesi &lt; 256, katsayıları mod $q$ olan polinomlar</td><td>Dilithium’un “sayıları”: 256 tam sayılık listeler</td></tr>
+        <tr><td>$a$ (düz harf)</td><td>$R_q$’nun bir elemanı</td><td>256 tam sayılık tek bir liste</td></tr>
+        <tr><td>$\mathbf s$ (kalın)</td><td>$\ell$ ya da $k$ polinomdan oluşan bir vektör</td><td>bu listelerden birkaçı üst üste</td></tr>
+        <tr><td>$\mathbf A$</td><td>polinomlardan oluşan $k\times\ell$ matris</td><td>büyük, açık, rastgele matris</td></tr>
+        <tr><td>$\hat{\mathbf A}$</td><td>NTT biçimindeki $\mathbf A$</td><td>aynı veri, çarpma hızlı olsun diye farklı saklanmış</td></tr>
+        <tr><td>$\|\mathbf x\|_\infty$</td><td>katsayılar $(-q/2, q/2]$ aralığında yazıldığında en büyük $|$katsayı$|$</td><td>“en büyük eleman ne kadar büyük?”</td></tr>
+        <tr><td>$\mathbf s_1, \mathbf s_2$</td><td>elemanları $[-\eta,\eta]$ aralığında gizli vektörler</td><td>gizli anahtar (küçük)</td></tr>
+        <tr><td>$\mathbf t, \mathbf t_1, \mathbf t_0$</td><td>$\mathbf t = \mathbf A\mathbf s_1+\mathbf s_2 = \mathbf t_1 2^d + \mathbf t_0$</td><td>açık anahtar (yüksek kısım) ve artığı (düşük kısım)</td></tr>
+        <tr><td>$\mathbf y$</td><td>elemanları $(-\gamma_1,\gamma_1]$ aralığında maske</td><td>tek kullanımlık rastgele dolgu</td></tr>
+        <tr><td>$\mathbf w, \mathbf w_1$</td><td>$\mathbf A\mathbf y$ ve yüksek bitleri</td><td>taahhüt (commitment)</td></tr>
+        <tr><td>$\mu$</td><td>açık anahtar ve mesajın hash’i</td><td>mesajın parmak izi</td></tr>
+        <tr><td>$\tilde c$ / $c$</td><td>32–64 baytlık hash / ondan üretilen, $\tau$ elemanı $\pm1$ olan polinom</td><td>challenge (kısa hali / açılmış hali)</td></tr>
+        <tr><td>$\mathbf z$</td><td>$\mathbf y + c\,\mathbf s_1$</td><td>cevap</td></tr>
+        <tr><td>$\mathbf h$</td><td>hint bitleri</td><td>“yuvarlama burada bir sınırı geçti mi?”</td></tr>
+        <tr><td>$H$</td><td>SHAKE256 hash’i ($\mathbf A$ için SHAKE128)</td><td>herkese açık, rastgele görünen bir fonksiyon</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <p>Karşılaştırma için: Ed25519’un anahtarı 32, imzası 64 bayttır; RSA-3072’de ikisi de ~384 bayttır. Kafes imzaları boyutla bedel öder,
+  ama çok hızlıdır: imzalama ve doğrulama birkaç düzine NTT’den ibarettir.</p>
+</section>
+
+<!-- 2 -->
+<section id="ring">
+  <h2>2. $R_q = \mathbb Z_q[X]/(X^{256}+1)$ halkası</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Dilithium’da temel “sayılar” <strong>polinomlardır</strong>; bunlar aslında 256 katsayıdan oluşan listelerdir. İki polinomu toplamak eleman eleman yapılır. Çarpma, bildiğimiz polinom çarpmasıdır, ama sonuç iki kat uzun olur (derece 510’a kadar). Bu yüzden sonucu tek bir kuralla 256 elemana <em>geri katlarız</em>:</p><p style="text-align:center;font-size:1.15rem"><strong>$X^{256} = -1$</strong></p><p>“<span class="term" data-term="negacyclic">Negasiklik</span>” (negacyclic) kelimesinin bütün anlamı bu kuraldır. Bunun üstüne her katsayı, saat aritmetiğindeki gibi mod $q$ alınarak indirgenir.</p></div>
+
+  <div class="card example">
+    <div class="card-title">“Negasiklik” ne demek? Kelimeyi iki parçada oku</div>
+    <div class="grid2">
+      <div><p><strong>siklik (cyclic)</strong> = saat gibi başa sarmak. $\mathbb Z[X]/(X^n - 1)$ halkasında $X^n = 1$’dir:
+      son konumu geçen bir terim basitçe başa döner.</p>
+      <p class="mono">X³·X = X⁴ = 1 &nbsp;&nbsp;(n = 4)</p></div>
+      <div><p><strong>nega-siklik (nega-cyclic)</strong> = başa sar <em>ve işareti çevir</em>. $\mathbb Z[X]/(X^n + 1)$ halkasında $X^n = -1$’dir:
+      sonu geçen bir terim başa <strong>eksi işaretiyle</strong> döner.</p>
+      <p class="mono">X³·X = X⁴ = −1 &nbsp;&nbsp;(n = 4)</p></div>
+    </div>
+    <h4>Çözümlü örnek ($n = 4$, $q = 17$)</h4>
+    <ol class="calc">
+      <li>Normal çarp: $(1 + 2X)\cdot(3X^3) = 3X^3 + 6X^4$.</li>
+      <li>Halkamızda $X^4$ yoktur, o yüzden $X^4 = -1$ kuralını kullan: &nbsp; $6X^4 = -6$.</li>
+      <li>Sonuç: $-6 + 3X^3$.</li>
+      <li>Mod 17 al: $-6 \equiv 11$, yani cevap $11 + 3X^3$.</li>
+    </ol>
+    <p>Genel olarak $X^{n+j} = X^n\cdot X^j = -X^j$: <strong>$n + j$ konumuna düşen bir terim $j$ konumuna taşınır ve işaret değiştirir.</strong></p>
+    <p class="analogy">Neden +1 değil de −1? $X^n - 1$ ile $X - 1$ polinomu modülü böler; saldırgan “$X = 1$’de değerlendirerek” problemi küçültebilir.
+    $X^n + 1$’in ($n$ ikinin kuvveti iken) tam sayılar üzerinde böyle küçük bir çarpanı yoktur: tüm katsayılara simetrik davranılır, hızlı NTT
+    (Bölüm 9) yine mümkündür ve güvenlik ispatları çalışır.</p>
+  </div>
+
+  <div class="card" id="w-rotate">
+    <div class="card-title">Hisset: $X$ ile çarpmak, işaret çeviren bir döndürmedir</div>
+    <p class="hint-text">Her kutu bir katsayıdır ($1, X, X^2, X^3$ konumları). $X$ ile çarpmak her katsayıyı bir sağa kaydırır.
+    Sağ uçtan düşen katsayı sola <strong>işareti ters dönmüş</strong> olarak geri gelir.</p>
+    <div class="controls">
+      <button class="btn" id="rot-x" type="button">× X</button>
+      <button class="btn secondary" id="rot-reset" type="button">Sıfırla</button>
+      <span id="rot-power" class="mono"></span>
+    </div>
+    <div id="rot-boxes" class="rot-boxes"></div>
+    <div class="out" id="rot-out" style="margin-top:10px"></div>
+  </div>
+
+  <p>Dilithium’daki bütün nesneler <span class="term" data-term="polynomial-ring">halkanın</span> elemanlarıdır: derecesi &lt; 256 ve katsayıları mod $q$ olan polinomlar
+  ya da bunlardan oluşan kısa vektörler/matrisler. Çarpma, sıradan polinom çarpmasının ardından $X^n+1$’e göre indirgemedir; yani kural
+  $$X^n \equiv -1.$$ $i+j \ge n$ olan bir $a_i b_j X^{i+j}$ terimi $i+j-n$ konumuna <strong>eksi işaretiyle</strong> “sarılır”.
+  Buna <em>negasiklik</em> konvolüsyon denir.</p>
+  <p>Neden bu halka? Sabit bir $a \in R_q$ ile çarpmak, matrisi <em>yapılı</em> (anti-sirkülant) olan doğrusal bir dönüşümdür: tek bir
+  polinom $n\times n$’lik bir matrisi tanımlar. Bu, düz LWE’ye göre anahtar boyutunda $n$ katı tasarruf sağlar ve (bildiğimiz kadarıyla)
+  güvenlikten hiçbir şey götürmez. Bir <span class="term" data-term="module"><strong>modül</strong></span>, bu polinomlardan oluşan küçük bir vektördür: $\mathbf A \in R_q^{k\times \ell}$ aslında
+  $k\ell$ yapılı bloktan kurulmuş $256k \times 256\ell$’lik bir tam sayı matrisidir.</p>
+
+  <div class="card" id="w-ring">
+    <div class="card-title">Negasiklik çarpma oyun alanı</div>
+    <p class="hint-text">Oyuncak parametreler (küçük $n$, küçük $q$). Katsayıları düzenle (en düşük dereceden başlayarak). Mavi hücreler normal eklenir; kırmızı hücreler $X^n$’i geçip başa sarılmıştır ve çıkarılır.</p>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li><strong>Adım adım</strong>’a, sonra tekrar tekrar <strong>Sonraki terim</strong>’e tıkla. Her $a_i b_j$ çarpımı $i+j$ konumuna düşer.</li><li><span class="wrap-tag">Kırmızı</span> hücreler $\ge n$ konumuna düşmüştür: $i+j-n$ konumuna sarılır ve <em>çıkarılırlar</em>.</li><li>$n$’yi değiştir ya da Rastgele’ye tıkla; ham çarpımı katlanmış sonuçla karşılaştır.</li></ol></div>
+    <div class="controls">
+      <label>n <select id="ring-n"><option selected>4</option><option>6</option><option>8</option></select></label>
+      <label>q <input id="ring-q" type="number" value="17" min="3" max="997" style="width:80px"></label>
+      <label>a <input id="ring-a" type="text" value="1 2 0 3" style="width:160px"></label>
+      <label>b <input id="ring-b" type="text" value="2 5 1 4" style="width:160px"></label>
+      <button class="btn secondary" id="ring-rand" type="button">Rastgele</button>
+      <button class="btn secondary" id="ring-step" type="button">Adım adım</button>
+      <button class="btn" id="ring-next" type="button" disabled>Sonraki terim</button>
+      <button class="btn secondary" id="ring-all" type="button" disabled>Hepsini göster</button>
+    </div>
+    <div id="ring-grid" class="ring-grid"></div>
+    <div class="out" id="ring-log" style="margin-top:10px;display:none"></div>
+    <div class="out" id="ring-out" style="margin-top:10px"></div>
+  </div>
+
+  <h3>Küçük ve büyük</h3>
+  <p>“Kısa” olmak, merkezlenmiş <span class="term" data-term="infinity-norm">sonsuz norm</span> ile ölçülür: her katsayıyı $(-\tfrac q2, \tfrac q2]$ aralığında yaz ve en büyük
+  mutlak değeri al. $\|\mathbf s\|_\infty \le \eta$, her polinomun her katsayısının $\{-\eta,\dots,\eta\}$ içinde olduğu anlamına gelir.
+  Kısa şeylerin çarpımı da oldukça kısa kalır: $c$’nin $\tau$ katsayısı $\{\pm1\}$ içindeyse ve $\|s\|_\infty \le \eta$ ise
+  $\|cs\|_\infty \le \tau\eta = \beta$ olur. Bu $\beta$ sınırı aşağıda her yerde karşına çıkacak.</p>
+</section>
+
+<!-- 3 -->
+<section id="hardness">
+  <h2>3. Zor problemler: Module-LWE ve Module-SIS</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p><strong><span class="term" data-term="mlwe">MLWE</span></strong>: Sana rastgele bir $\mathbf A$ matrisi ve $\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$ veriyorum; $\mathbf s_1, \mathbf s_2$ küçük. $\mathbf s_1$’i bul. $\mathbf s_2$ gürültüsü <em>olmasaydı</em> bu, Gauss eliminasyonunun anında çözdüğü bir doğrusal denklem sistemi olurdu. Küçük gürültü onu “en yakın <span class="term" data-term="lattice">kafes</span> noktasını bul” problemine çevirir; bu da yüksek boyutta umutsuzdur.</p><p><strong><span class="term" data-term="msis">MSIS</span></strong>: Rastgele bir $\mathbf A$ verildiğinde, $\mathbf A\mathbf x = 0 \pmod q$ olan <em>kısa</em>, sıfırdan farklı bir $\mathbf x$ bul. <em>Herhangi</em> bir çözüm bulmak kolay doğrusal cebirdir. Yalnızca küçük elemanlı bir çözüm bulmak ise zordur.</p><p>Akılda tutulacak kural: <strong>MLWE anahtarı korur, MSIS sahteciliğe karşı korur.</strong></p></div>
+
+  <div class="card example">
+    <div class="card-title">Minik örnek: gürültü doğrusal cebiri neden zorlaştırır?</div>
+    <p>Mod $q = 17$’de tek bir denklemle çalışalım: $\ 3x + 5y + e = t$. Sır $(x, y) = (1, -1)$, gürültü $e = 1$ ⇒ $t = 3 - 5 + 1 = -1 \equiv 16$.</p>
+    <ul>
+      <li><strong>Gürültü olmadan</strong> ($e = 0$) birkaç denklem $(x,y)$’yi tam olarak belirler: sistemi çöz, bitti.</li>
+      <li><strong>Gürültüyle</strong> her denklem yalnızca “yaklaşık” doğrudur ve eliminasyon hataları büyüterek sonucu çöpe çevirir.
+      Bilinen tek yol kısa $(x, y, e)$’yi aramaktır; bu arama da bilinmeyen sayısıyla üstel olarak büyür.
+      Dilithium’da $256\cdot\ell \ge 1024$ bilinmeyen vardır.</li>
+    </ul>
+  </div>
+
+  <p><strong>Module-LWE (MLWE).</strong> Düzgün dağılımlı $\mathbf A \in R_q^{k\times\ell}$ ve kısa $\mathbf s_1, \mathbf s_2$ ile $\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$ verildiğinde,
+  $(\mathbf A, \mathbf t)$’yi düzgün dağılımdan ayırt etmek (ve dolayısıyla $\mathbf s_1$’i bulmak) zordur.
+  Dilithium’da bu, <strong>gizli anahtarı</strong> korur.</p>
+  <p><strong>Module-SIS (MSIS).</strong> Düzgün dağılımlı $\mathbf A$ verildiğinde, $[\mathbf A \mid \mathbf I]\,\mathbf x = 0$ olan kısa, sıfırdan farklı bir $\mathbf x$ bulmak zordur.
+  Hash içeren türevi <span class="term" data-term="selftarget-msis"><strong>SelfTargetMSIS</strong></span>, şunu sağlayan kısa bir $(\mathbf z, c, \mathbf u)$ ister:
+  $$H\big(\mu \,\|\, \mathbf A\mathbf z + \mathbf u - c\,\mathbf t\big) = c.$$
+  Sahtekârın yapması gereken tam olarak budur; bu yüzden <strong>sahteciliğe</strong> karşı korur.</p>
+
+  <p>Geometrik olarak ikisi de kafes problemidir. MLWE bir <em>sınırlı uzaklık çözme</em> (bounded distance decoding) problemidir: $\mathbf t$, bir kafes noktası olan
+  $\mathbf A \mathbf s_1$ artı küçük $\mathbf s_2$ gürültüsüdür. Kafes noktasını geri bulmak <em>iyi</em> (kısa, neredeyse dik) bir bazla kolay,
+  saldırganın elindeki tek şey olan <em>kötü</em> bazla zordur. Aşağıdaki araç bunu 2 boyutta, çözücü olarak <span class="term" data-term="babai">Babai yuvarlaması</span> kullanarak gösteriyor.</p>
+
+  <div class="card" id="w-lattice">
+    <div class="card-title">Gürültülü bir kafes noktasını çözmek: iyi ve kötü baz</div>
+    <p class="hint-text">Siyah nokta: gizli kafes noktası $v$. Kırmızı nokta: açık hedef $t = v + e$. Babai yuvarlaması $t$’yi seçilen bazda ifade eder ve koordinatları yuvarlar. İyi bazla $v$’yi bulur; <em>aynı</em> kafesin çarpık bir bazıyla genelde başarısız olur. Kafes indirgeme (LLL/BKZ), kötü bazları iyi bazlara çevirme sanatıdır; ~2000 boyutta ise uygulanamaz.</p>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li><strong>Baz</strong>’ı <em>İyi</em> yap: yeşil hücre düzgün bir kareye döner ve Babai $v$’yi bulur.</li><li>Tekrar <em>Kötü</em>’ye geç: kafes aynı, ama hücre uzun ince bir şeride dönüşür ve $t$ dışında kalır, yanlış nokta döner.</li><li>Gürültüyü 0 yap: iki baz da çalışır. Problemi zorlaştıran şey gürültüdür.</li><li>Birkaç kez <strong>Yeni örnek</strong>’e tıkla.</li></ol></div>
+    <div class="controls">
+      <button class="btn" id="lat-new" type="button">Yeni örnek</button>
+      <label>Baz <select id="lat-basis"><option value="good">İyi (gizli)</option><option value="bad" selected>Kötü (açık)</option></select></label>
+      <label>Gürültü boyutu <input id="lat-noise" type="range" min="0" max="100" value="60"></label>
+    </div>
+    <canvas id="lat-canvas" width="820" height="440"></canvas>
+    <div class="out" id="lat-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="fsa">
+  <h2>4. Fiat–Shamir with aborts</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>İmzalayan, “$\mathbf s_1$’i biliyorum” iddiasını onu açığa çıkarmadan kanıtlamalıdır. Üç hamle var: <strong>taahhüt et</strong> (rastgele bir $\mathbf y$ maskesi seç, $\mathbf A\mathbf y$’nin parmak izini yayımla), <strong>challenge al</strong> (rastgele, küçük bir $c$), <strong>cevap ver</strong> ($\mathbf z = \mathbf y + c\,\mathbf s_1$). <span class="term" data-term="fiat-shamir">Fiat–Shamir</span> hilesi, doğrulayıcının rastgele challenge’ını (mesaj, taahhüt) çiftinin hash’iyle değiştirir; böylece mesaj challenge’ın içine “pişirilmiş” olur.</p><p>Maske, $c\,\mathbf s_1$’i tek kullanımlık şifre (one-time pad) gibi gizler. Ama maske sınırlıdır; kenarlara yakın yerlerde bilgi sızdırabilir. Çözüm basit: <strong>cevap riskli görünüyorsa at ve tekrar dene</strong>. Bu, <span class="term" data-term="rejection-sampling">rejection sampling</span>’dir (reddetmeli örnekleme), isimdeki “abort” da budur.</p><p class="analogy">Schnorr’u biliyorsan: orada $y$ mod $p$ düzgün dağılımlı olduğundan $z = y + c\,x \bmod p$ içinde $x$ mükemmel biçimde gizlidir. Kafeslerde $\mathbf z$’nin <em>küçük</em> olması gerekir; bu yüzden $\mathbf y$ mod $q$ düzgün dağılımlı olamaz. Sızıntı da, abort da buradan gelir.</p></div>
+
+  <p>Dilithium, Schnorr tarzında bir kimlik doğrulama protokolünden kurulur. Gizli $\mathbf s_1$ ve
+  açık $\mathbf t \approx \mathbf A\mathbf s_1$ ile:</p>
+  <div class="card">
+    <div class="proto">
+      <div class="party">Kanıtlayıcı ($\mathbf s_1, \mathbf s_2$’yi bilir)</div><div></div><div class="party">Doğrulayıcı ($\mathbf A, \mathbf t$’yi bilir)</div>
+      <div class="cell">kısa bir <span class="term" data-term="mask">maske</span> $\mathbf y$ seç, $\ \|\mathbf y\|_\infty \le \gamma_1$<br>$\mathbf w_1 = \mathrm{HighBits}(\mathbf A\mathbf y)$</div><div class="arrow">$\mathbf w_1$ ⟶</div><div class="empty"></div>
+      <div class="empty"></div><div class="arrow">⟵ $c$</div><div class="cell">$\tau$ katsayısı $\pm1$ olan rastgele $c$ (<span class="term" data-term="challenge">challenge</span>)</div>
+      <div class="cell">$\mathbf z = \mathbf y + c\,\mathbf s_1$<br>$\mathbf z$, $\mathbf s_1$’i sızdıracaksa <strong>abort</strong> (vazgeç)</div><div class="arrow">$\mathbf z$ ⟶</div><div class="cell">ancak ve ancak $\mathbf z$ kısa ve $\mathrm{HighBits}(\mathbf A\mathbf z - c\mathbf t) = \mathbf w_1$ ise kabul et</div>
+    </div>
+  </div>
+  <p><span class="term" data-term="fiat-shamir"><strong>Fiat–Shamir dönüşümü</strong></span> etkileşimi kaldırır: challenge, $\mu$ mesajın hash’i olmak üzere $c = H(\mu \,\|\, \mathbf w_1)$ olur.
+  Kanıtlayıcı <em>vazgeçip</em> taze bir $\mathbf y$ ile yeniden deneyebildiği için yalnızca kabul edilen protokol dökümleri yayımlanır;
+  isim buradan gelir (Lyubashevsky, 2009).</p>
+  <p><strong>Neden vazgeçiyoruz?</strong> $\mathbf z = \mathbf y + c\mathbf s_1$, $c\mathbf s_1$ kadar kaydırılmış düzgün bir kutudur. Kutunun kenarlarına yakın yerlerde kayma
+  görünür ve $\mathbf s_1$’i sızdırır. $\mathbf z$’yi yalnızca yarıçapı $\gamma_1 - \beta$ olan daha küçük bir kutunun içindeyse yayımlarsak, olası <em>her</em>
+  $|c s_1| \le \beta$ kayması için küçük kutu tamamen örtülür; çıktı onun üzerinde tam olarak düzgün dağılır ve sırdan bağımsızdır.</p>
+
+  <div class="card example">
+    <div class="card-title">Zar boyutunda örnek</div>
+    <p>Gizli kayma $s$, ya $+1$ ya da $-1$. Maske $y$, $\{-5,\dots,5\}$ içinde düzgün dağılımlı (11 değer). $z = y + s$ yayımlıyoruz.</p>
+    <ul>
+      <li>$s = +1$ ise $z \in \{-4,\dots,6\}$. $s = -1$ ise $z \in \{-6,\dots,4\}$.</li>
+      <li>$z = 6$ görmek $s = +1$ olduğunu <strong>kanıtlar</strong>. $z = -6$ görmek $s = -1$ olduğunu kanıtlar. Kenarlar sızdırıyor!</li>
+      <li><strong>Kural:</strong> yalnızca $|z| \le 4 = \gamma - \beta$ ise yayımla (burada $\gamma = 5$, $\beta = 1$), değilse yeni bir $y$ seç.</li>
+      <li>Artık <em>hangi</em> sır olursa olsun, $\{-4,\dots,4\}$ içindeki her değer tam olarak $1/9$ olasılıkla çıkar. Hiçbir şey sızmaz.
+      Bedeli: 11 durumdan $2$’sinde yeniden deneriz.</li>
+    </ul>
+  </div>
+  <div class="card" id="w-reject">
+    <div class="card-title">Rejection sampling: sızıntının kayboluşunu izle</div>
+    <p class="hint-text">Tek bir katsayı, oyuncak boyutlar. İki farklı sır, $cs_1$ için $+\delta$ ve $-\delta$ kaymaları üretir. $y \in [-\gamma, \gamma]$ örnekleyip her iki sır için $z = y + cs_1$’i çiziyoruz.</p>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li><strong>rejection açık</strong> kutusunu kaldır: mavi çubuklarla turuncu çizgi birbirinden kayar. Bir gözlemci iki sırrı ayırt edebilir (istatistiksel uzaklık &gt; 0).</li><li>Rejection’ı tekrar aç: iki dağılım tam olarak üst üste oturur (uzaklık 0.0000).</li><li><strong>δ</strong>’yı <strong>β</strong>’nın üstüne çık: sızıntı geri gelir. β’nın ‖c·s₁‖∞’u sınırlaması bu yüzden gerekir.</li></ol></div>
+    <div class="controls">
+      <label>γ <input id="rej-gamma" type="range" min="10" max="60" value="30"> <span id="rej-gamma-v" class="mono"></span></label>
+      <label>β (|c·s| sınırı) <input id="rej-beta" type="range" min="1" max="25" value="10"> <span id="rej-beta-v" class="mono"></span></label>
+      <label>δ (gerçek kayma) <input id="rej-delta" type="range" min="0" max="25" value="8"> <span id="rej-delta-v" class="mono"></span></label>
+      <label><input id="rej-on" type="checkbox" checked> rejection açık</label>
+      <button class="btn" id="rej-run" type="button">20 000 örnekle</button>
+    </div>
+    <canvas id="rej-canvas" width="820" height="280"></canvas>
+    <div class="legend"><span><i style="background:var(--c-a)"></i>sır A (kayma +δ, çubuklar)</span><span><i style="background:var(--c-b)"></i>sır B (kayma −δ, çizgi)</span><span><i style="background:var(--muted)"></i>kabul penceresi ±(γ−β)</span></div>
+    <div class="out" id="rej-out" style="margin-top:10px"></div>
+  </div>
+  <p>Gerçek şemada $\mathbf z$’nin $256\ell$ katsayısının her biri testi geçmelidir; dolayısıyla kabul olasılığı yaklaşık
+  $\big(1 - \tfrac{2\beta}{2\gamma_1}\big)^{256\ell} \approx e^{-256\,\ell\beta/\gamma_1}$’dir. Düşük bitler üzerindeki ikinci bir kontrol (sonraki bölümler)
+  $e^{-256\,k\beta/\gamma_2}$ katkısı yapar. ML-DSA-44 için bu $e^{-256\cdot78\,(4/2^{17} + 4/95232)} \approx 1/4.25$ eder.</p>
+</section>
+
+<!-- 5 -->
+<section id="keygen">
+  <h2>5. Anahtar üretimi</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Küçük sırlar seç, açık ve rastgele bir matrisle çarp, küçük gürültü ekle. Sonucu yayımla, ama yer kazanmak için yalnızca <em>üst bitlerini</em>; yanına da herkesin matrisi yeniden üretebileceği 32 baytlık bir tohum koy.</p></div>
+
+  <ol class="steps">
+    <li>32 baytlık bir $\xi$ tohumu seç ve genişlet: $(\rho, \rho', K) = H(\xi \,\|\, k \,\|\, \ell)$.<details class="why"><summary>neden?</summary>Her şey tek bir 32 baytlık tohumdan türetilir; bu yüzden gizli anahtarın tamamı 32 baytta saklanabilir. Hash’e k ve ℓ eklemek, farklı parametre setlerinin anahtarlarını birbirinden bağımsız tutar.</details></li>
+    <li>$\hat{\mathbf A} = \mathrm{ExpandA}(\rho) \in R_q^{k\times\ell}$ — doğrudan NTT alanında, SHAKE128’den reddetmeli örneklemeyle üretilir. Yalnızca 32 baytlık $\rho$ tohumu saklanır.<details class="why"><summary>neden?</summary>A’yı saklamak 10–40 KB tutardı. 32 baytlık bir tohum onu deterministik olarak yeniden üretir. A gerçekten rastgele göründüğü için kimse içine bir arka kapı (trapdoor) saklamış olamaz.</details></li>
+    <li>$(\mathbf s_1, \mathbf s_2) = \mathrm{ExpandS}(\rho')$ — katsayılar $[-\eta, \eta]$ içinde düzgün dağılımlı.<details class="why"><summary>neden?</summary>Sırlar küçük olmalı (|eleman| ≤ η = 2 ya da 4) ki ileride c·s küçük kalsın; ama tahmin edilmeleri umutsuz olacak kadar da rastgele olmalı.</details></li>
+    <li>$\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$.<details class="why"><summary>neden?</summary>Bu bir MLWE örneğidir: t, küçük s₁, s₂’yi sakladığı halde tamamen rastgele görünür.</details></li>
+    <li><span class="term" data-term="power2round">Power2Round</span>: $(\mathbf t_1, \mathbf t_0) = \mathrm{Power2Round}(\mathbf t, d)$, yani $\mathbf t_0 \in (-2^{d-1}, 2^{d-1}]$ olmak üzere $\mathbf t = \mathbf t_1 \cdot 2^{d} + \mathbf t_0$.<details class="why"><summary>neden?</summary>Her katsayının 13 düşük bitini atmak, açık anahtarı yaklaşık 2.9 KB’tan 1.3 KB’a indirir (ML-DSA-44).</details></li>
+    <li>$pk = (\rho, \mathbf t_1)$, $\ tr = H(pk)$, $\ sk = (\rho, K, tr, \mathbf s_1, \mathbf s_2, \mathbf t_0)$.<details class="why"><summary>neden?</summary>tr = H(pk) önceden hesaplanır, çünkü her imza onu hash’e katar.</details></li>
+  </ol>
+  <p><strong>Sıkıştırma hilesi.</strong> $\mathbf t$’nin her katsayısı 23 bittir; yalnızca $\mathbf t_1$’i (10 bit) yayımlamak açık anahtarı yarıdan fazla
+  küçültür. Bedeli: doğrulayıcı yalnızca $\mathbf A\mathbf z - c\,\mathbf t_1 2^d$’yi hesaplayabilir; bu da $c\,\mathbf t_0$ kadar hatalıdır.
+  Bu hata <em>hint</em>’lerle giderilir (Bölüm 7). $\mathbf t_0$’ı açıklamak güvenliğe zarar vermezdi (ispatta açık kabul edilir); yalnızca boyut için atılır.</p>
+
+  <div class="card example">
+    <div class="card-title">Çözümlü örnek: r = 1 234 567 için Power2Round</div>
+    <ol class="calc">
+      <li>$2^{13} = 8192$’ye böl: $\ 1\,234\,567 / 8192 \approx 150.7$.</li>
+      <li>Kalanın <em>merkezlenmiş</em>, yani $(-4096, 4096]$ içinde olmasını istiyoruz; bu yüzden en yakın katına yuvarla: $151 \cdot 8192 = 1\,236\,992$.</li>
+      <li>Kalan: $r_0 = 1\,234\,567 - 1\,236\,992 = -2425$. Yüksek kısım: $r_1 = 151$.</li>
+      <li>Kontrol: $151\cdot 8192 + (-2425) = 1\,234\,567$ ✔. $r_1 = 151$’i yayımla (10 bit), $r_0$’ı sakla (13 bit).</li>
+    </ol>
+    <p>Decompose da aynı fikirdir; kova boyutu $2^{13}$ yerine $2\gamma_2$’dir. İmzalama sırasında $\mathbf w$ üzerinde kullanılır.</p>
+  </div>
+  <div class="card" id="w-round">
+    <div class="card-title">Tek bir katsayı üzerinde Power2Round ve Decompose</div>
+    <p class="hint-text">Bir $r \in \mathbb Z_q$ tam sayısını yüksek ve düşük kısımlara ayırmanın iki farklı yolu. Power2Round ikinin kuvveti olan $2^d$’yi kullanır ($\mathbf t$ için); Decompose, $q-1$’i bölen $2\gamma_2$’yi kullanır ($\mathbf w$ için) ve üst uçta özel bir durumu vardır.</p>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li>Kaydırıcıyı oynat: nokta kovasının içinde hareket eder. $r_1$ <em>hangi kova</em> olduğunu, $r_0$ (ok) <em>kovanın neresi</em> olduğunu söyler.</li><li>Üst uçtaki özel durumu görmek için 8380416 (= q − 1) yaz.</li><li>$\gamma_2$’yi değiştir: ML-DSA-65/87 için kovalar genişler.</li></ol></div>
+    <div class="controls">
+      <label>r <input id="rnd-r" type="range" min="0" max="8380416" value="1234567" style="width:320px"></label>
+      <input id="rnd-rn" type="number" min="0" max="8380416" value="1234567" style="width:120px">
+      <label>γ<sub>2</sub> <select id="rnd-g2"><option value="95232">(q−1)/88 = 95232</option><option value="261888">(q−1)/32 = 261888</option></select></label>
+    </div>
+    <canvas id="rnd-canvas" width="820" height="170"></canvas>
+    <div class="out" id="rnd-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section id="sign">
+  <h2>6. İmzalama</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Başarana kadar tekrarla: <strong>(1)</strong> taze bir $\mathbf y$ maskesi seç; <strong>(2)</strong> $\mathbf A\mathbf y$’nin yüksek bitlerini taahhüt et; <strong>(3)</strong> mesajı ve taahhüdü hash’leyerek küçük bir $c$ challenge’ı elde et; <strong>(4)</strong> $\mathbf z = \mathbf y + c\,\mathbf s_1$ cevabını hesapla; <strong>(5)</strong> herhangi bir şey bilgi sızdırabilecekse her şeyi at ve (1)’e dön. Ortalamada 4–5 deneme, birkaç milisaniye sürer.</p><p>Bir adımın gerekçesini görmek için altındaki “neden?”e tıkla.</p></div>
+
+  <p>Girdi: gizli anahtar, mesaj $M$. ML-DSA’da imzalayan ayrıca 32 baytlık taze rastgele $rnd$ değerini de karıştırır (“<span class="term" data-term="hedged">hedged</span>” imzalama); $rnd = 0^{32}$ seçmek
+  deterministik varyantı verir.</p>
+  <ol class="steps" id="sign-steps">
+    <li>$\mu = H(tr \,\|\, M')$ — imzayı açık anahtara ve mesaja bağlar ($M'$ bir bağlam dizgesi (context string) içerir).<details class="why"><summary>neden?</summary>Açık anahtarı hash’e katmak imzayı bu anahtara bağlar: kimse daha sonra imzanın başka bir anahtarla doğrulandığını iddia edemez.</details></li>
+    <li>$\rho'' = H(K \,\|\, rnd \,\|\, \mu)$; sayaç $\kappa = 0$.<details class="why"><summary>neden?</summary>Maske tohumu gizli bir K’ya, taze rastgeleliğe ve mesaja bağlıdır. Rastgele sayı üreteci bozuk olsa bile farklı mesajlar asla aynı y maskesini paylaşmaz (paylaşmak anahtarı sızdırırdı; bkz. Bölüm 11).</details></li>
+    <li><strong>Döngü:</strong> katsayıları $(-\gamma_1, \gamma_1]$ içinde olan $\mathbf y = \mathrm{ExpandMask}(\rho'', \kappa)$.<details class="why"><summary>neden?</summary>y (elemanları 2¹⁷’ye kadar) c·s₁’e (elemanları en fazla β = 78) göre devasadır; onu, büyük bir samanlığın iğneyi sakladığı gibi saklar.</details></li>
+    <li>$\mathbf w = \mathbf A\mathbf y$, $\ \mathbf w_1 = \mathrm{HighBits}(\mathbf w, 2\gamma_2)$ (<span class="term" data-term="decompose">Decompose</span>).<details class="why"><summary>neden?</summary>Yalnızca yüksek bitler taahhüt edilir. Doğrulayıcı w’yu tam olarak yeniden hesaplayamaz (w − c·s₂’yi elde eder), ama yüksek bitlerini hesaplayabilir.</details></li>
+    <li>$\tilde c = H(\mu \,\|\, \mathbf w_1)$, $\ c = \mathrm{SampleInBall}(\tilde c)$ — tam olarak $\tau$ katsayı $\pm 1$’dir.<details class="why"><summary>neden?</summary>c küçüktür (yalnızca τ eleman ±1), dolayısıyla c·s₁ küçük kalır; yine de 2¹⁹²’den fazla olası c vardır, yani sahteci onu önceden tahmin edemez.</details></li>
+    <li>$\mathbf z = \mathbf y + c\,\mathbf s_1$, $\ \mathbf r_0 = \mathrm{LowBits}(\mathbf w - c\,\mathbf s_2)$.<details class="why"><summary>neden?</summary>Asıl cevap z’dir. y olmasaydı yalnızca c·s₁ olurdu ve c’ye bölmek sırrı ortaya çıkarırdı.</details></li>
+    <li>$\|\mathbf z\|_\infty \ge \gamma_1 - \beta$ ise ($\mathbf s_1$’i sızdırırdı) ya da $\|\mathbf r_0\|_\infty \ge \gamma_2 - \beta$ ise ($\mathbf s_2$’yi sızdırırdı / doğruluğu bozardı) <strong>reddet</strong>.<details class="why"><summary>neden?</summary>Bu, Bölüm 4’teki zar örneğinin aynısıdır; yalnızca 1024’ten fazla katsayıya aynı anda uygulanır.</details></li>
+    <li>$\mathbf h = \mathrm{MakeHint}(-c\mathbf t_0,\ \mathbf w - c\mathbf s_2 + c\mathbf t_0)$. $\|c\mathbf t_0\|_\infty \ge \gamma_2$ ise ya da $\mathbf h$’de $\omega$’dan fazla bir varsa <strong>reddet</strong>.<details class="why"><summary>neden?</summary>Doğrulayıcının elinde yalnızca yuvarlanmış t₁ var; bu yüzden hesabı c·t₀ kadar kayar. Hint bitleri bunu onarır (Bölüm 7). Çok fazla hint imzayı fazla uzatırdı.</details></li>
+    <li>Aksi halde $\sigma = (\tilde c, \mathbf z, \mathbf h)$’yi çıktı olarak ver; değilse $\kappa \mathrel{+}= \ell$ yap ve 3. adıma dön.<details class="why"><summary>neden?</summary>c̃ yalnızca 32–64 bayttır. 2–4.6 KB’ın çoğunu z (ve kısa hint listesi) oluşturur.</details></li>
+  </ol>
+  <p><strong>$\mathbf r_0$ kontrolü neden var?</strong> Doğrulayıcı $\mathbf w$’yu değil, $\mathbf A\mathbf z - c\mathbf t = \mathbf w - c\mathbf s_2$’yi görür. Küçük $c\mathbf s_2$’yi çıkarmak
+  yüksek bitleri değiştirmemelidir. $\|\mathrm{LowBits}(\mathbf w - c\mathbf s_2)\|_\infty &lt; \gamma_2 - \beta$ ise $\mathbf w$ ile $\mathbf w - c\mathbf s_2$ aynı kovadadır,
+  dolayısıyla $\mathrm{HighBits}(\mathbf w - c\mathbf s_2) = \mathbf w_1$ olur. Ek bir kazanç olarak bu, çıktıyı $\mathbf s_2$’den bağımsız kılar.</p>
+  <p>Aşağıdaki <a href="#live">canlı demo</a> bu adımları gerçek ML-DSA parametreleriyle çalıştırır ve reddedilen her denemeyi gösterir.</p>
+</section>
+
+<!-- 7 -->
+<section id="verify">
+  <h2>7. Doğrulama ve hint’ler</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Doğrulayıcı taahhüdü açık verilerden yeniden kurar: $\mathbf A\mathbf z - c\,\mathbf t$, küçük bir gürültü farkıyla $\mathbf A\mathbf y$’ye eşittir. Yüksek bitleri almak bu küçük gürültüyü yok eder. Yeniden kurulan taahhüt mesajla birlikte hash’lendiğinde $\tilde c$ geri geliyorsa imza geçerlidir.</p><p class="analogy"><strong>Tek resimde <span class="term" data-term="hint">hint</span>’ler:</strong> fiyatları en yakın 10’a yuvarla. 47 de 52 de 50’ye yuvarlanır; küçük bir değişiklik bir şey değiştirmez. Ama 44 → 40 olurken 46 → 50 olur: <em>sınıra yakınken</em> minik bir değişiklik yuvarlanmış değeri çevirir. Doğrulayıcının değeri minik bir miktar ($c\,\mathbf t_0$) kadar kaymıştır; bu yüzden sınıra yakın birkaç katsayıda yuvarlama yanlış çıkar. Hint, <strong>katsayı başına tek bir bittir: “evet, değişti, bir kova kaydır”</strong>.</p></div>
+
+  <ol class="steps">
+    <li>$\mu = H(H(pk) \,\|\, M')$, $\ c = \mathrm{SampleInBall}(\tilde c)$.<details class="why"><summary>neden?</summary>İmzalayanla aynı hesap; böylece c, imzadaki kısa c̃’dan yeniden kurulabilir.</details></li>
+    <li>$\mathbf w'_{\text{approx}} = \mathbf A\mathbf z - c\,\mathbf t_1 \cdot 2^d$ $\ \big(= \mathbf w - c\mathbf s_2 + c\mathbf t_0\big)$.<details class="why"><summary>neden?</summary>z = y + c·s₁ yerine koy: A·z içindeki c·A·s₁, c·t ile sadeleşir; geriye A·y eksi küçük terimler kalır.</details></li>
+    <li>$\mathbf w_1' = \mathrm{UseHint}(\mathbf h, \mathbf w'_{\text{approx}})$.<details class="why"><summary>neden?</summary>Hint’ler, küçük c·t₀ hatasının bir yuvarlama sınırını geçtiği birkaç katsayıyı düzeltir.</details></li>
+    <li>Ancak ve ancak $\|\mathbf z\|_\infty &lt; \gamma_1 - \beta$, $\ \tilde c = H(\mu \,\|\, \mathbf w_1')$ ve $\#\mathbf h \le \omega$ ise kabul et.<details class="why"><summary>neden?</summary>Hash’in eşleşmesi = doğrulayıcı, imzalayanın hash’lediği taahhüdün ta kendisini yeniden üretti. Bunu kısa bir z ile yapmak tam da sırrı (ya da MSIS’i çözmeyi) gerektirir.</details></li>
+  </ol>
+  <p><strong>Doğruluk.</strong> $\mathbf A\mathbf z - c\mathbf t_1 2^d = \mathbf A\mathbf y + c\mathbf A\mathbf s_1 - c(\mathbf t - \mathbf t_0) = \mathbf w - c\mathbf s_2 + c\mathbf t_0$.
+  Doğrulayıcının elinde küçük $c\mathbf t_0$ terimi eksiktir. Bir sayıya küçük bir değer eklemek onu $2\gamma_2$ boyutundaki komşu kovaya itebilir.
+  <strong>Hint biti</strong> $h_i$, $i$. katsayı için bunun olup olmadığını söyler; UseHint de yüksek kısmı bir kova yukarı ya da aşağı kaydırır
+  (yön, düşük kısmın işaretiyle belirlenir). Genellikle $256k$ katsayıdan yalnızca birkaç düzinesinin hint’e ihtiyacı olur; bu yüzden $\mathbf h$
+  kısa bir konum listesi olarak kodlanır.</p>
+
+  <div class="card" id="w-hint">
+    <div class="card-title">Tek katsayı üzerinde MakeHint / UseHint</div>
+    <p class="hint-text">Doğrulayıcı $r$’yi ($\mathbf A\mathbf z - c\mathbf t_1 2^d$’nin bir katsayısı) bilir, ama $\mathrm{HighBits}(r + z)$’ye ihtiyacı vardır; burada $z = -c\,t_0$ yalnızca imzalayanın bildiği küçük bir kaymadır. $|z| \le \gamma_2$ olduğundan $r+z$ en fazla bir kova uzaktadır, yani tek bir bit yeter.</p>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li><strong>Sınırın yakınına atla</strong>’ya tıkla: r + z bir sonraki kovaya geçer ve hint 1 olur.</li><li>z’yi 0’a doğru sürükle: geçiş olmaz, hint 0.</li><li>Her durumda UseHint(h, r), yalnızca bir bitlik yardımla HighBits(r + z)’yi yeniden üretir.</li></ol></div>
+    <div class="controls">
+      <label>r <input id="hint-r" type="range" min="0" max="8380416" value="190000" style="width:280px"></label>
+      <label>z <input id="hint-z" type="range" min="-95232" max="95232" value="12000" style="width:220px"></label>
+      <button class="btn secondary" id="hint-edge" type="button">Sınırın yakınına atla</button>
+    </div>
+    <canvas id="hint-canvas" width="820" height="150"></canvas>
+    <div class="out" id="hint-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="live">
+  <h2>8. Canlı demo: tarayıcında gerçek boyutlu ML-DSA</h2>
+  <div class="callout warn"><p>Bu, FIPS 204 <em>aritmetiğinin</em> sadık bir yeniden uygulamasıdır (gerçek $q$, $n$, $k$, $\ell$, $\eta$, $\tau$, $\gamma_1$, $\gamma_2$, $\omega$,
+  SHAKE128/256, ExpandA/S/Mask, SampleInBall, NTT, yuvarlama, hint’ler). Bayt kodlamaları basitleştirildiği için çıktılar resmi test vektörleriyle eşleşmez.
+  Sabit zamanlı (constant-time) değildir. Yalnızca eğitim amaçlıdır.</p></div>
+  <div class="card" id="w-live">
+    <div class="card-title">Anahtar üret → İmzala → Doğrula</div>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li>Anahtar üret, İmzala, Doğrula. Tablo reddedilen her denemeyi ve <em>hangi</em> kontrolün başarısız olduğunu gösterir.</li><li>Aynı mesajı birkaç kez imzala: deneme sayısı değişir (ortalama ≈ 4).</li><li><strong>deterministik</strong> kutusunu işaretleyip iki kez imzala: aynı imzayı alırsın. İşareti kaldır: her seferinde farklı imza (hedged).</li><li>Kırmızı butonlarla imzayı boz ve doğrulamanın tam olarak hangi kontrolde başarısız olduğunu gör.</li></ol></div>
+    <div class="controls">
+      <label>Parametre seti <select id="live-params"><option>ML-DSA-44</option><option>ML-DSA-65</option><option>ML-DSA-87</option></select></label>
+      <button class="btn" id="live-keygen" type="button">1. Anahtar üret</button>
+    </div>
+    <div id="live-keys" class="out">Henüz anahtar yok.</div>
+
+    <div class="controls" style="margin-top:16px">
+      <label style="flex:1 1 260px">Mesaj <input id="live-msg" type="text" value="Kafesten kuantum sonrası merhaba!" style="flex:1"></label>
+      <label><input id="live-det" type="checkbox"> deterministik (rnd = 0)</label>
+      <button class="btn" id="live-sign" type="button" disabled>2. İmzala</button>
+    </div>
+    <div class="table-wrap"><table id="live-attempts"><thead><tr><th>deneme</th><th>κ</th><th class="num">‖z‖∞</th><th class="num">‖r₀‖∞</th><th class="num">‖ct₀‖∞</th><th class="num">#h</th><th>sonuç</th></tr></thead><tbody></tbody></table></div>
+    <div id="live-sig"></div>
+
+    <div class="controls" style="margin-top:16px">
+      <button class="btn" id="live-verify" type="button" disabled>3. Doğrula</button>
+      <button class="btn danger" id="live-tamper-msg" type="button" disabled>Mesajı boz</button>
+      <button class="btn danger" id="live-tamper-z" type="button" disabled>z’yi boz</button>
+      <button class="btn danger" id="live-tamper-h" type="button" disabled>Bir hint bitini çevir</button>
+      <button class="btn danger" id="live-tamper-big" type="button" disabled>z’yi çok büyüt</button>
+      <button class="btn secondary" id="live-reset" type="button" disabled>İmzayı geri yükle</button>
+    </div>
+    <div id="live-verify-out" class="out">—</div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="ntt">
+  <h2>9. Hız: Sayı Teorik Dönüşüm (NTT)</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>256 elemanlı iki polinomu okul yöntemiyle çarpmak $256^2 = 65\,536$ çarpma tutar. <span class="term" data-term="ntt">NTT</span>, karmaşık sayılar yerine mod $q$ tam sayılarla yapılan FFT’dir. Bir polinomu <em>256 özel noktadaki değerlerine</em> çevirir. Bu biçimde iki polinomu çarpmak, 256 değeri eleman eleman çarpmaktan ibarettir. Oraya gidip gelmek her yönde yaklaşık 1000 çarpma tutar; toplamda kabaca 25 kat daha hızlıdır.</p><p class="analogy">Büyük sayıları hızlı çarpmadaki hilenin aynısı: dönüştür, noktasal çarp, geri dönüştür.</p></div>
+
+  <p>$q = 8380417$, $q \equiv 1 \pmod{512}$ olacak şekilde seçildi. Bu durumda $\mathbb Z_q$ ilkel bir 512. birim kök olan $\zeta = 1753$’ü içerir ve
+  $$X^{256} + 1 = \prod_{i=0}^{255} \big(X - \zeta^{2\,\mathrm{brv}(i)+1}\big) \pmod q$$
+  tamamen çarpanlarına ayrılır. Çin Kalan Teoremi ile $R_q \cong \mathbb Z_q^{256}$ olur: NTT polinomu 256 kökte değerlendirir, ardından
+  çarpma <em>katsayı katsayı</em> yapılır. NTT’nin kendisi FFT tarzı bir kelebek (butterfly) ağıdır ve $\tfrac n2 \log_2 n$ çarpma tutar.</p>
+  <p>Dilithium bunu sonuna kadar kullanır: $\mathbf A$ <em>doğrudan</em> NTT alanında örneklenir, yani hiç dönüştürülmez. İmzalamanın deneme başına maliyeti
+  kabaca $\mathbf y$ için $\ell$ ileri NTT, $\mathbf w$ için $k$ ters NTT ve $k\ell$ noktasal çarpımdır.</p>
+  <div class="card" id="w-ntt">
+    <div class="card-title">Okul yöntemi ve NTT</div>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li>n’yi kaydır: okul yöntemi n² gibi büyür, NTT ise neredeyse doğrusal.</li><li>Ölçümü çalıştır: iki yöntem aynı sonucu verir ve NTT çok daha hızlıdır.</li></ol></div>
+    <div class="controls">
+      <label>n = 2^<input id="ntt-logn" type="range" min="3" max="12" value="8"> <span id="ntt-n" class="mono"></span></label>
+      <button class="btn" id="ntt-bench" type="button">Tarayıcında n = 256 için ölç</button>
+    </div>
+    <canvas id="ntt-canvas" width="820" height="200"></canvas>
+    <div class="out" id="ntt-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section id="security">
+  <h2>10. Neden güvenli?</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Güvenlik üç halkalı bir zincirdir. Herhangi biri kırılırsa şema kırılır. Hiçbirinin nasıl kırılacağını bilen yok.</p></div>
+
+  <div class="chain">
+    <div class="chain-item"><div class="chain-q">Anahtar geri bulunabilir mi?</div><div class="chain-a">Hayır. Açık anahtar rastgele görünür ⟸ <strong>MLWE</strong> zordur.</div></div>
+    <div class="chain-arrow">→</div>
+    <div class="chain-item"><div class="chain-q">İmzalar anahtarı sızdırır mı?</div><div class="chain-a">Hayır. Anahtar olmadan simüle edilebilirler ⟸ <strong>rejection sampling</strong>.</div></div>
+    <div class="chain-arrow">→</div>
+    <div class="chain-item"><div class="chain-q">Biri sahte imza üretebilir mi?</div><div class="chain-a">Ancak kısa vektörler bularak ⟸ <strong>SelfTargetMSIS</strong> zordur.</div></div>
+  </div>
+  <p style="font-size:.9rem;color:var(--muted)">Aşağıda kullanılan ispat jargonu: <span class="term" data-term="rom">ROM / QROM</span>, <span class="term" data-term="suf-cma">SUF-CMA</span>, <span class="term" data-term="forking">çatallanma lemması</span>.</p>
+
+  <h3>Anahtar kurtarma ⟸ MLWE</h3>
+  <p>Açık anahtar $(\mathbf A, \mathbf t)$, sırrı $\mathbf s_1$ ve hatası $\mathbf s_2$ olan bir MLWE örneğidir. MLWE$_{k,\ell,\eta}$ zorsa
+  $\mathbf t$ düzgün dağılımdan ayırt edilemez; dolayısıyla güvenlik ispatında açık anahtar tamamen rastgele bir anahtarla değiştirilebilir.</p>
+  <h3>İmzalar hiçbir şey sızdırmaz ⟸ rejection sampling</h3>
+  <p>Kabul edilen $\mathbf z$, $\mathbf s_1$’den bağımsız olarak $\|\cdot\|_\infty &lt; \gamma_1 - \beta$ kutusunda düzgün dağılımlıdır; $\mathbf r_0$ kontrolü de
+  $\mathbf w_1$’i herkesin $\mathrm{HighBits}(\mathbf A\mathbf z - c\mathbf t)$ olarak hesaplayabileceği bir değer yapar. Dolayısıyla imzalar yalnızca açık
+  anahtardan (rastgele kâhin programlanarak) <em>simüle edilebilir</em>: protokol (dürüst doğrulayıcıya karşı) sıfır bilgilidir ve milyonlarca imza görmek
+  saldırgana kendi hesaplayamayacağı hiçbir şey vermez.</p>
+  <h3>Sahtecilik ⟸ SelfTargetMSIS</h3>
+  <p>Anahtar düzgün dağılımlı ve imzalar simüle edilmiş olduğunda, sahtekâr hash tutarlılık kontrolünü geçen, kısa $\mathbf z$’li bir $(\tilde c, \mathbf z, \mathbf h)$ üretmek zorundadır.
+  Doğrulama denklemini açınca $H(\mu \| \mathbf A\mathbf z + \mathbf u - c\mathbf t) = c$ sağlayan kısa bir $(\mathbf z, c, \mathbf u)$ elde edilir:
+  bu bir SelfTargetMSIS çözümüdür. Klasik ROM’da çatallanma lemması bunu düz MSIS’e indirger (aynı taahhütlü iki sahte imza
+  $\mathbf A(\mathbf z - \mathbf z') \approx (c - c')\mathbf t$ verir; bu da kısa bir MSIS çözümüdür), ama kayıpla. Kuantum ROM’da Kiltz, Lyubashevsky ve Schaffner (EUROCRYPT 2018)
+  MLWE + SelfTargetMSIS’e oldukça sıkı bir indirgeme verir; Dilithium’un parametreleri de bunu hedefler.</p>
+  <div class="callout">
+    <p><strong>Güvenlik ifadesi (gayriresmî).</strong> MLWE ve SelfTargetMSIS verilen parametreler için zorsa ML-DSA, QROM’da seçilmiş mesaj saldırılarına karşı
+    güçlü varoluşsal sahtecilik dirençlidir (SUF-CMA). $tr = H(pk)$’nin $\mu$’ye katılması ayrıca işe yarar “UF ötesi” özellikler de sağlar
+    (münhasır sahiplik / yeniden imzalanamazlık; bkz. Cremers vd. ve BUFF analizleri).</p>
+  </div>
+  <h3>Neden Gauss dağılımı yerine düzgün maske?</h3>
+  <p>Önceki kafes imzaları (BLISS, Falcon) Gauss dağılımları kullanır; bunları sabit zamanda örneklemek zordur. Dilithium bilerek
+  yalnızca kutular içinde <em>düzgün</em> örnekleme kullanır; bu, imzaları biraz büyütme pahasına güvenli uygulamayı çok kolaylaştırır.</p>
+</section>
+
+<!-- 11 -->
+<section id="attacks">
+  <h2>11. Saldırılar</h2>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Birbirinden çok farklı iki tür saldırı vardır. <strong>Matematiksel saldırılar</strong> kafes problemini doğrudan çözmeye çalışır. Bilinen en iyileri en küçük parametre seti için bile yaklaşık $2^{123}$ işlem gerektirir; bu, erişilemeyecek kadar uzaktır. <strong>Uygulama saldırıları</strong> matematiğe dokunmaz, sırrı gerçek bir cihazdan çalar: güç tüketimini ya da zamanlamayı ölçerek (<span class="term" data-term="side-channel">yan kanallar</span>) veya cihazı yanlış hesaplamaya zorlayarak (<span class="term" data-term="fault">hata enjeksiyonu</span>). Pratikte asıl tehlike ikinci türdür.</p></div>
+
+  <h3>11.1 Matematiksel saldırılar: kafes indirgeme</h3>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p><span class="term" data-term="bkz">BKZ</span>, kötü bir kafes bazını adım adım iyileştirir; bunu ardışık $b$ vektörlük bloklarda küçük en kısa vektör problemleri çözerek yapar. Daha büyük blok boyutu $b$ daha iyi bir baz verir, ama maliyet $2^{0.292\,b}$ gibi büyür. ML-DSA-44’ü kırmak $b \approx 423$, yani yaklaşık $2^{123}$ işlem gerektirir. Bu muhafazakâr tahmine <span class="term" data-term="core-svp">Core-SVP</span> denir.</p></div>
+
+  <p>Modül/halka yapısını genel kafes algoritmalarından daha iyi kullanan bilinen bir saldırı yoktur. En iyi saldırılar problemi
+  ≈ $256(k+\ell)$ boyutlu bir kafese gömer ve yeterince kısa bir vektör çıkana kadar $b$ blok boyutuyla <strong>BKZ</strong> çalıştırır:</p>
+  <ul>
+    <li>MLWE’ye <strong>primal saldırı</strong> (anahtar kurtarma): $(\mathbf A, \mathbf t)$’yi bir unique-SVP örneği olarak göm; $(\mathbf s_1, \mathbf s_2, 1)$ alışılmadık derecede kısa bir vektördür.</li>
+    <li><strong>Dual saldırı</strong>: $\mathbf t$’yi düzgün dağılımdan ayırt etmek için $\mathbf v^\top\mathbf A$’yı kısa yapan kısa bir $\mathbf v$ bul.</li>
+    <li><strong>MSIS saldırısı</strong> (sahtecilik): $\ell_\infty$ sınırı altında $[\mathbf A \mid \mathbf I]$’nın çekirdek kafesinde kısa vektörler bul.</li>
+  </ul>
+  <p>Maliyet muhafazakâr <em>Core-SVP</em> yöntemiyle ölçülür: $b$ boyutunda tek bir SVP çağrısı klasik olarak $2^{0.292b}$ (kafes elemesi, sieving),
+  kuantum olarak $2^{0.265b}$ (Grover hızlandırmalı eleme) tutar. Dilithium spesifikasyonu üç parametre seti için MLWE saldırısında
+  ≈ 423 / 624 / 863 blok boyutları bildirir.</p>
+  <div class="card" id="w-cost">
+    <div class="card-title">BKZ blok boyutuna göre Core-SVP maliyeti</div>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li>b’yi 423, 624, 863 yap: ML-DSA-44/65/87’nin güvenlik seviyeleri.</li><li>Klasik ve kuantumu karşılaştır: Grover tarzı hızlanmalar üsten yalnızca %10 kadar kırpar.</li></ol></div>
+    <div class="controls">
+      <label>blok boyutu b <input id="cost-b" type="range" min="100" max="1000" value="423" style="width:300px"> <span id="cost-bv" class="mono"></span></label>
+    </div>
+    <canvas id="cost-canvas" width="820" height="260"></canvas>
+    <div class="out" id="cost-out" style="margin-top:10px"></div>
+  </div>
+
+  <h3>11.2 Uygulama saldırıları</h3>
+  <div class="plain"><div class="plain-label">Sade bir dille</div><p>Her şey tek bir satıra döner: $\mathbf z = \mathbf y + c\,\mathbf s_1$; burada $\mathbf z$ ve $c$ açıktır. Bu, tek kullanımlık şifre gibidir: saldırgan $\mathbf y$ dolgusunu öğrenirse ya da aynı dolgunun iki kez kullanıldığını görürse sır basit cebirle ortaya çıkar. Aynı $\mathbf y$’li iki imza $\mathbf z_1 - \mathbf z_2 = (c_1 - c_2)\,\mathbf s_1$ verir; $c_1 - c_2$’ye bölmek $\mathbf s_1$’i ortaya çıkarır.</p></div>
+
+  <p>Matematik sağlamdır; pratikteki tehlike uygulamalardadır. Kilit denklem:
+  $$\mathbf z = \mathbf y + c\,\mathbf s_1 .$$
+  $\mathbf z$ ve $c$ açıktır. <strong>$\mathbf y$’yi sızdıran ya da tekrar kullanan her şey $\mathbf s_1$’i sızdırır.</strong></p>
+  <ul>
+    <li><strong>Nonce tekrarı / deterministik imzalamaya hata enjeksiyonu</strong> (Bruinderink–Pessl, TCHES 2018): deterministik kipte $\mathbf y$ yalnızca $(K, \mu)$’ye bağlıdır.
+    $\mathbf y$ türetildikten <em>sonra</em> $c$’yi değiştiren bir hata (ya da aynı mesajı bir aksaklıkla iki kez imzalamak) aynı $\mathbf y$’li iki imza ve
+    $\mathbf z - \mathbf z' = (c - c')\,\mathbf s_1$ verir. $c - c'$ $R_q$’da neredeyse her zaman tersinir olduğundan $\mathbf s_1$ tek bir bölmeyle düşer. $\mathbf s_1$’i bilmek sahtecilik için yeterlidir.
+    ML-DSA’nın varsayılan <em>hedged</em> kipi (taze $rnd$) ana karşı önlemdir.</li>
+    <li><strong>Toplama atlatma / döngü kesme hataları</strong> (Ravi vd., 2019): bazı katsayılar için $\mathbf y + c\mathbf s_1$ toplamasını atlat ya da döngüyü erken kes;
+    $\mathbf z$ doğrudan $c\mathbf s_1$’in (ölçeklenmiş) parçalarını içerir.</li>
+    <li><strong>Profilli güç/EM saldırıları</strong>: $\mathbf s_1$’in açılması (unpacking), $\mathbf s_1$ ya da $c$’nin NTT’si veya $\mathbf y$’nin hesaplanması üzerinde şablonlar
+    (Marzougui, Ulitzsch, Tibouchi, Seifert 2022, sıfır olan $\mathbf y$ katsayılarının sızıntısından anahtarı kurtardı).</li>
+    <li><strong>Zamanlama ve sızan reddedilmiş denemeler</strong>: reddedilen $(\mathbf z, c)$ çiftleri cihazdan asla çıkmamalıdır; $\mathbf s_1$ ile ilişkili olanlar tam da onlardır.
+    Hangi kontrolün başarısız olduğu ve ilgili değerler gözlemlenebilir olmamalıdır.</li>
+    <li><strong>Şekil değiştirebilirlik (malleability) hataları</strong>: doğrulayıcılar kanonik hint kodlamasını ve $\omega$ sınırını zorlamalıdır; aksi halde güçlü sahtecilik direnci bozulur.</li>
+  </ul>
+
+  <div class="card" id="w-fault">
+    <div class="card-title">Saldırı demosu: y’yi paylaşan iki imzadan sırrı kurtar</div>
+    <p class="hint-text">İki farklı mesaj için aynı $\mathbf y$ maskesini kullanan hatalı bir ML-DSA-44 imzalayıcısını simüle ediyoruz. İki imza da <em>geçerlidir</em>. Saldırgan yalnızca açık imzaları kullanır.</p>
+    <div class="try"><span class="try-label">Bunları dene</span><ol><li><strong>Saldırıyı çalıştır</strong>’a tıkla. Her imza tek başına sorunsuz doğrulanır. Sorun ancak ikisi birleştirildiğinde ortaya çıkar.</li><li>Kurtarılan ve gerçek s₁’i karşılaştır: her katsayı eşleşir.</li></ol></div>
+    <div class="controls">
+      <label>mesaj 1 <input id="fault-m1" type="text" value="Ali’ye 10 TL öde"></label>
+      <label>mesaj 2 <input id="fault-m2" type="text" value="Ayşe’ye 20 TL öde"></label>
+      <button class="btn danger" id="fault-run" type="button">Saldırıyı çalıştır</button>
+    </div>
+    <div id="fault-out" class="out">—</div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section id="mldsa">
+  <h2>12. Dilithium’dan (3. tur) ML-DSA’ya (FIPS 204)</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Konu</th><th>Dilithium 3. tur</th><th>ML-DSA (FIPS 204)</th></tr></thead>
+    <tbody>
+      <tr><td>İmzalama rastgeleliği</td><td>varsayılan deterministik, rastgele isteğe bağlı</td><td>varsayılan hedged ($rnd$ 32 bayt), deterministik isteğe bağlı</td></tr>
+      <tr><td>$tr = H(pk)$ uzunluğu</td><td>32 bayt</td><td>64 bayt</td></tr>
+      <tr><td>$\tilde c$ uzunluğu</td><td>32 bayt</td><td>$\lambda/4$: 32 / 48 / 64 bayt</td></tr>
+      <tr><td>Anahtar üretimi tohumu</td><td>$H(\xi)$</td><td>$H(\xi \,\|\, k \,\|\, \ell)$ (alan ayrımı)</td></tr>
+      <tr><td>Bağlam dizgesi (context)</td><td>—</td><td>en fazla 255 bayt; $M' = 0 \,\|\, |ctx| \,\|\, ctx \,\|\, M$</td></tr>
+      <tr><td>Ön-hash varyantı</td><td>—</td><td>HashML-DSA ($H(M)$’yi OID ile imzala)</td></tr>
+      <tr><td>Hint çözme</td><td>—</td><td>katı kanonik kontroller (güçlü sahtecilik direnci)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+
+<!-- Glossary -->
+<section id="glossary">
+  <h2>13. Sözlük</h2>
+  <p>Sayfanın herhangi bir yerinde noktalı altı çizili kelimeler, üzerine gelince ya da dokununca bu tanımları gösterir.</p>
+  <dl class="glossary">
+    <dt id="g-polynomial-ring">Polinom halkası R_q</dt><dd>Derecesi 256’dan küçük, katsayıları mod q olan ve X^256’nın −1 ile değiştirildiği tüm polinomlar. Dilithium’un temel “sayıları”.</dd>
+    <dt id="g-negacyclic">Negasiklik (negacyclic)</dt><dd>İşaret çevirerek başa sarma: n−1 konumunu geçen bir terim, X^n = −1 olduğu için başa eksi işaretiyle döner.</dd>
+    <dt id="g-module">Modül</dt><dd>Halka elemanlarından oluşan kısa bir vektör (burada k ya da ℓ polinom). Modül kafesleri düz kafeslerle (LWE) halka kafesleri (Ring-LWE) arasında yer alır.</dd>
+    <dt id="g-infinity-norm">Sonsuz norm ‖·‖∞</dt><dd>Katsayılar (−q/2, q/2] aralığında yazıldıktan sonra herhangi bir katsayının en büyük mutlak değeri. “En büyük eleman ne kadar büyük?”</dd>
+    <dt id="g-lattice">Kafes (lattice)</dt><dd>Bazı baz vektörlerinin tüm tam sayı kombinasyonları: n boyutlu uzayda düzenli bir nokta ızgarası.</dd>
+    <dt id="g-mlwe">MLWE (Module Learning With Errors)</dt><dd>Küçük s₁, s₂ ile A ve t = A·s₁ + s₂ verildiğinde s₁’i bul (ya da t’yi rastgeleden ayırt et). Dilithium’un gizli anahtarını korur.</dd>
+    <dt id="g-msis">MSIS (Module Short Integer Solution)</dt><dd>Rastgele A verildiğinde A·x = 0 mod q sağlayan kısa, sıfırdan farklı bir x bul. Sahteciliğe karşı korur.</dd>
+    <dt id="g-selftarget-msis">SelfTargetMSIS</dt><dd>Hash içeren MSIS türevi: H(μ ‖ A·z + u − c·t) = c sağlayan kısa (z, c, u) bul. Sahtekârın yapması gereken tam olarak budur.</dd>
+    <dt id="g-babai">Babai yuvarlaması</dt><dd>Hedefi baz koordinatlarında yaz ve koordinatları tam sayılara yuvarla. En yakın kafes noktasını ancak baz iyiyse bulur.</dd>
+    <dt id="g-bkz">BKZ</dt><dd>Block Korkine–Zolotarev kafes indirgemesi. Bazı, b boyutlu bloklarda SVP çözerek iyileştirir. En iyi genel saldırı aracı.</dd>
+    <dt id="g-core-svp">Core-SVP</dt><dd>Muhafazakâr maliyet tahmini: b boyutunda tek bir SVP çağrısının maliyeti; klasik olarak 2^(0.292 b), kuantum olarak 2^(0.265 b).</dd>
+    <dt id="g-fiat-shamir">Fiat–Shamir dönüşümü</dt><dd>Doğrulayıcının rastgele challenge’ını mesaj ve taahhüdün hash’iyle değiştirerek etkileşimli bir kanıtı imzaya çevirir.</dd>
+    <dt id="g-rejection-sampling">Rejection sampling (reddetmeli örnekleme)</dt><dd>Bir aday üret ve yalnızca bir testi geçerse yayımla, geçmezse tekrar dene. Burada z’yi sırdan bağımsız kılar.</dd>
+    <dt id="g-mask">Maske y</dt><dd>z’nin içindeki c·s₁’i gizleyen taze rastgele vektör (elemanları γ₁’e kadar). Asla tekrar kullanılmamalı ya da sızdırılmamalı.</dd>
+    <dt id="g-challenge">Challenge c</dt><dd>Mesaj ve taahhüdün hash’inden türetilen, tam olarak τ elemanı ±1 ve geri kalanı 0 olan polinom.</dd>
+    <dt id="g-hint">Hint</dt><dd>Katsayı başına bir bit: küçük bir hatanın bir değeri komşu yuvarlama kovasına itip itmediğini doğrulayıcıya söyler.</dd>
+    <dt id="g-power2round">Power2Round</dt><dd>r’yi r₀ merkezlenmiş olacak şekilde r₁·2^d + r₀ olarak ayırır. Açık anahtar t’yi kısaltmak için kullanılır.</dd>
+    <dt id="g-decompose">Decompose / HighBits / LowBits</dt><dd>r’yi r₀ merkezlenmiş olacak şekilde r₁·2γ₂ + r₀ olarak ayırır. w taahhüdü için kullanılır.</dd>
+    <dt id="g-ntt">NTT (Sayı Teorik Dönüşüm)</dt><dd>Mod q tam sayılar üzerinde FFT. Polinom çarpmasını 256 bağımsız çarpmaya dönüştürür.</dd>
+    <dt id="g-rom">ROM / QROM</dt><dd>Rastgele Kâhin Modeli: ispat, hash’i gerçekten rastgele bir fonksiyon gibi ele alır. QROM: aynısı, ama saldırgan hash’i kuantum süperpozisyonda sorgulayabilir.</dd>
+    <dt id="g-suf-cma">SUF-CMA</dt><dd>Seçilmiş mesaj saldırısı altında güçlü sahtecilik direnci: seçtiği mesajlar için imzalar gördükten sonra bile saldırgan yeni bir geçerli (mesaj, imza) çifti, hatta eski bir mesaja yeni bir imza bile üretemez.</dd>
+    <dt id="g-forking">Çatallanma lemması (forking lemma)</dt><dd>İspat tekniği: sahtekârı geri sarıp farklı bir hash cevabı ver; zor problemi çözen iki ilişkili sahte imza elde et.</dd>
+    <dt id="g-hedged">Hedged imzalama</dt><dd>Taze rastgeleliği (rnd) sırdan türetilen rastgelelikle karıştıran imzalama: ikisinden biri zayıf olsa bile güvenlidir.</dd>
+    <dt id="g-side-channel">Yan kanal saldırısı</dt><dd>Sırları bir hesaplamanın fiziksel etkilerinden çıkarmak: zamanlama, güç tüketimi, elektromanyetik yayılım.</dd>
+    <dt id="g-fault">Hata enjeksiyonu saldırısı</dt><dd>Bir cihazı bilerek rahatsız etmek (voltaj ya da saat aksaklığı, lazer), böylece sırrı sızdıran yanlış bir şey hesaplaması.</dd>
+  </dl>
+</section>
+
+<!-- 13 -->
+<section id="refs">
+  <h2>14. Kaynaklar</h2>
+  <ol class="refs">
+    <li>NIST, <a href="https://doi.org/10.6028/NIST.FIPS.204">FIPS 204: Module-Lattice-Based Digital Signature Standard</a>, 2024.</li>
+    <li>L. Ducas, E. Kiltz, T. Lepoint, V. Lyubashevsky, P. Schwabe, G. Seiler, D. Stehlé. <em>CRYSTALS-Dilithium: A Lattice-Based Digital Signature Scheme.</em> TCHES 2018(1).</li>
+    <li>S. Bai vd. <a href="https://pq-crystals.org/dilithium/">CRYSTALS-Dilithium Algorithm Specifications and Supporting Documentation</a> (v3.1), 2021.</li>
+    <li>V. Lyubashevsky. <em>Fiat–Shamir with Aborts: Applications to Lattice and Factoring-Based Signatures.</em> ASIACRYPT 2009.</li>
+    <li>V. Lyubashevsky. <em>Lattice Signatures Without Trapdoors.</em> EUROCRYPT 2012.</li>
+    <li>E. Kiltz, V. Lyubashevsky, C. Schaffner. <em>A Concrete Treatment of Fiat–Shamir Signatures in the Quantum Random-Oracle Model.</em> EUROCRYPT 2018.</li>
+    <li>A. Langlois, D. Stehlé. <em>Worst-case to average-case reductions for module lattices.</em> DCC 2015.</li>
+    <li>L. Groot Bruinderink, P. Pessl. <em>Differential Fault Attacks on Deterministic Lattice Signatures.</em> TCHES 2018(3).</li>
+    <li>P. Ravi, M. P. Jhanwar, J. Howe, A. Chattopadhyay, S. Bhasin. <em>Exploiting Determinism in Lattice-based Signatures: Practical Fault Attacks on pqm4 Implementations of NIST Candidates.</em> AsiaCCS 2019.</li>
+    <li>S. Marzougui, V. Ulitzsch, M. Tibouchi, J.-P. Seifert. <em>Profiling Side-Channel Attacks on Dilithium: A Small Bit-Fiddling Leak Breaks It All.</em> 2022.</li>
+    <li>M. R. Albrecht vd. <em>Estimate all the {LWE, NTRU} schemes!</em> SCN 2018 (Core-SVP yöntemi).</li>
+  </ol>
+  <footer>
+    Bir öğrenme kaynağı olarak hazırlandı. Kaynak kod ve testler: <a href="https://github.com/KaplanHalil/dilithium-interactive">github.com/KaplanHalil/dilithium-interactive</a>.
+    Tarayıcıdaki uygulama eğitim amaçlıdır ve hiçbir şeyi korumak için kullanılmamalıdır.
+  </footer>
+</section>
+</main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script src="js/keccak.js"></script>
+<script src="js/dilithium.js"></script>
+<script src="js/widgets.js"></script>
+</body>
+</html>

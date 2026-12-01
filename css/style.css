@@ -267,3 +267,12 @@ svg.diagram { width: 100%; min-width: 640px; height: auto; display: block; }
 .chain-a { font-size: .9rem; color: var(--muted); }
 .chain-arrow { align-self: center; color: var(--muted); font-size: 1.4rem; }
 @media (max-width: 700px) { .chain-arrow { display: none; } }
+
+/* language switch */
+.lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.lang-switch a { padding: 5px 14px; text-decoration: none; color: var(--muted); font-weight: 600; font-size: .85rem; }
+.lang-switch a:hover { color: var(--text); background: var(--surface-2); }
+.lang-switch a.active { background: var(--accent); color: #fff; }
+:root[data-theme="dark"] .lang-switch a.active { color: #0d1220; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lang-switch a.active { color: #0d1220; } }
+nav.toc .lang-switch { margin-bottom: 16px; }
