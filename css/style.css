@@ -107,8 +107,8 @@ button.btn {
   font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; border-radius: 7px;
   padding: 7px 14px; border: 1px solid var(--accent); background: var(--accent); color: #fff;
 }
-:root[data-theme="dark"] button.btn { color: #0d1220; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.btn { color: #0d1220; } }
+:root[data-theme="dark"] button.btn:not(.secondary):not(.danger) { color: #0d1220; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.btn:not(.secondary):not(.danger) { color: #0d1220; } }
 button.btn.secondary { background: transparent; color: var(--accent); }
 button.btn.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
 button.btn:disabled { opacity: .45; cursor: not-allowed; }
