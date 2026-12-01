@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dilithium Interactive</title>
+<meta name="description" content="An interactive, hands-on explanation of CRYSTALS-Dilithium / ML-DSA (FIPS 204): how it works, why it is secure, and how it is attacked.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%232f5bd3'/><g fill='white'><circle cx='9' cy='9' r='2.2'/><circle cx='23' cy='9' r='2.2'/><circle cx='16' cy='16' r='2.2'/><circle cx='9' cy='23' r='2.2'/><circle cx='23' cy='23' r='2.2'/></g></svg>">
+</head>
+<body>
+<div class="layout">
+<nav class="toc" id="toc">
+  <div class="brand">Dilithium Interactive</div>
+  <div class="sub">ML-DSA · FIPS 204</div>
+  <ol>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#ring">The ring R<sub>q</sub></a></li>
+    <li><a href="#hardness">MLWE &amp; MSIS</a></li>
+    <li><a href="#fsa">Fiat–Shamir with aborts</a></li>
+    <li><a href="#keygen">Key generation</a></li>
+    <li><a href="#sign">Signing</a></li>
+    <li><a href="#verify">Verification &amp; hints</a></li>
+    <li><a href="#live">Live demo</a></li>
+    <li><a href="#ntt">NTT</a></li>
+    <li><a href="#security">Security</a></li>
+    <li><a href="#attacks">Attacks</a></li>
+    <li><a href="#mldsa">Dilithium → ML-DSA</a></li>
+    <li><a href="#refs">References</a></li>
+  </ol>
+  <button class="theme-btn" id="themeBtn" type="button">Toggle theme</button>
+</nav>
+
+<main>
+<header class="hero">
+  <span class="pill">Post-quantum</span><span class="pill">Lattice-based</span><span class="pill">FIPS 204</span>
+  <h1>Understanding Dilithium</h1>
+  <p class="lead">A hands-on tour of CRYSTALS-Dilithium, standardized by NIST as <strong>ML-DSA</strong>:
+  the algebra it lives in, the hard problems it rests on, the clever compression tricks, and the
+  attacks it must withstand. Every widget runs real code in your browser.</p>
+</header>
+
+<!-- 1 -->
+<section id="overview">
+  <h2>1. Overview</h2>
+  <p>Dilithium is a digital signature scheme whose security relies on the hardness of lattice problems over
+  <em>module lattices</em>. It was designed by Ducas, Kiltz, Lepoint, Lyubashevsky, Schwabe, Seiler and Stehlé,
+  selected by NIST in 2022, and published in August 2024 as <strong>FIPS 204 (ML-DSA)</strong>.</p>
+  <p>The design in one sentence: <em>a Schnorr-like identification protocol over a polynomial ring, made
+  zero-knowledge by <strong>rejection sampling</strong> (“Fiat–Shamir with aborts”), and made compact by
+  dropping low-order bits of the public key and fixing the damage with <strong>hints</strong>.</em></p>
+
+  <div class="callout">
+    <p><strong>Intuition.</strong> Public key: a random matrix $\mathbf A$ and $\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$ with small secrets.
+    A signature is a <em>short</em> vector $\mathbf z$ such that $\mathbf A\mathbf z - c\,\mathbf t$ has the same “high bits” as a commitment $\mathbf w$ that was hashed together with the message
+    to produce the challenge $c$. Producing short $\mathbf z$ without knowing $\mathbf s_1$ means solving a lattice problem.</p>
+  </div>
+
+  <h3>Parameter sets</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Parameter</th><th class="num">ML-DSA-44</th><th class="num">ML-DSA-65</th><th class="num">ML-DSA-87</th></tr></thead>
+    <tbody>
+      <tr><td>NIST security category</td><td class="num">2</td><td class="num">3</td><td class="num">5</td></tr>
+      <tr><td>$q$ (modulus)</td><td class="num" colspan="3" style="text-align:center">8380417 = 2<sup>23</sup> − 2<sup>13</sup> + 1</td></tr>
+      <tr><td>$n$ (ring degree)</td><td class="num" colspan="3" style="text-align:center">256</td></tr>
+      <tr><td>$d$ (dropped bits of $\mathbf t$)</td><td class="num" colspan="3" style="text-align:center">13</td></tr>
+      <tr><td>$(k,\ell)$ matrix dimensions</td><td class="num">(4, 4)</td><td class="num">(6, 5)</td><td class="num">(8, 7)</td></tr>
+      <tr><td>$\eta$ (secret coefficient bound)</td><td class="num">2</td><td class="num">4</td><td class="num">2</td></tr>
+      <tr><td>$\tau$ (# of ±1 in challenge)</td><td class="num">39</td><td class="num">49</td><td class="num">60</td></tr>
+      <tr><td>$\beta = \tau\eta$</td><td class="num">78</td><td class="num">196</td><td class="num">120</td></tr>
+      <tr><td>$\gamma_1$ (mask range)</td><td class="num">2<sup>17</sup></td><td class="num">2<sup>19</sup></td><td class="num">2<sup>19</sup></td></tr>
+      <tr><td>$\gamma_2$ (low-order rounding)</td><td class="num">(q−1)/88</td><td class="num">(q−1)/32</td><td class="num">(q−1)/32</td></tr>
+      <tr><td>$\omega$ (max # hint ones)</td><td class="num">80</td><td class="num">55</td><td class="num">75</td></tr>
+      <tr><td>Public key (bytes)</td><td class="num">1312</td><td class="num">1952</td><td class="num">2592</td></tr>
+      <tr><td>Signature (bytes)</td><td class="num">2420</td><td class="num">3309</td><td class="num">4627</td></tr>
+      <tr><td>Secret key (bytes)</td><td class="num">2560</td><td class="num">4032</td><td class="num">4896</td></tr>
+      <tr><td>Expected signing repetitions</td><td class="num">4.25</td><td class="num">5.1</td><td class="num">3.85</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>For comparison: Ed25519 has 32-byte keys and 64-byte signatures, RSA-3072 ~384 bytes each. Lattice signatures
+  pay in size, but are very fast — signing and verification are dominated by a few dozen NTTs.</p>
+</section>
+
+<!-- 2 -->
+<section id="ring">
+  <h2>2. The ring $R_q = \mathbb Z_q[X]/(X^{256}+1)$</h2>
+  <p>All objects in Dilithium are polynomials of degree &lt; 256 with coefficients modulo $q$, or short vectors/matrices
+  of them. Multiplication is ordinary polynomial multiplication followed by reduction modulo $X^n+1$, i.e. the rule
+  $$X^n \equiv -1.$$ A term $a_i b_j X^{i+j}$ with $i+j \ge n$ “wraps around” to position $i+j-n$ <strong>with a minus sign</strong>.
+  This is called <em>negacyclic</em> convolution.</p>
+  <p>Why this ring? Multiplying by a fixed $a \in R_q$ is a linear map whose matrix is <em>structured</em> (anti-circulant): one
+  polynomial describes an $n\times n$ matrix. This gives a factor-$n$ saving in key size compared to plain LWE, while (as far as we know)
+  costing nothing in security. A <strong>module</strong> is a small vector of such polynomials: $\mathbf A \in R_q^{k\times \ell}$ is really
+  a $256k \times 256\ell$ integer matrix built from $k\ell$ structured blocks.</p>
+
+  <div class="card" id="w-ring">
+    <div class="card-title">Negacyclic multiplication playground</div>
+    <p class="hint-text">Toy parameters (small $n$, small $q$). Edit coefficients (lowest degree first). Blue cells add normally, red cells wrapped past $X^n$ and are subtracted.</p>
+    <div class="controls">
+      <label>n <select id="ring-n"><option>4</option><option selected>6</option><option>8</option></select></label>
+      <label>q <input id="ring-q" type="number" value="17" min="3" max="997" style="width:80px"></label>
+      <label>a <input id="ring-a" type="text" value="1 2 0 3 0 1" style="width:160px"></label>
+      <label>b <input id="ring-b" type="text" value="2 0 1 0 0 4" style="width:160px"></label>
+      <button class="btn secondary" id="ring-rand" type="button">Random</button>
+    </div>
+    <div id="ring-grid" class="ring-grid"></div>
+    <div class="out" id="ring-out" style="margin-top:10px"></div>
+  </div>
+
+  <h3>Small vs. large</h3>
+  <p>“Short” is measured with the centered infinity norm: represent each coefficient in $(-\tfrac q2, \tfrac q2]$ and take the largest
+  absolute value. $\|\mathbf s\|_\infty \le \eta$ means every coefficient of every polynomial is in $\{-\eta,\dots,\eta\}$.
+  Products of short things stay fairly short: if $c$ has $\tau$ coefficients in $\{\pm1\}$ and $\|s\|_\infty \le \eta$, then
+  $\|cs\|_\infty \le \tau\eta = \beta$. That bound $\beta$ shows up everywhere below.</p>
+</section>
+
+<!-- 3 -->
+<section id="hardness">
+  <h2>3. The hard problems: Module-LWE and Module-SIS</h2>
+  <p><strong>Module-LWE (MLWE).</strong> Given uniform $\mathbf A \in R_q^{k\times\ell}$ and $\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$ with
+  $\mathbf s_1, \mathbf s_2$ short, it is hard to distinguish $(\mathbf A, \mathbf t)$ from uniform (and hence hard to find $\mathbf s_1$).
+  In Dilithium this protects the <strong>secret key</strong>.</p>
+  <p><strong>Module-SIS (MSIS).</strong> Given uniform $\mathbf A$, it is hard to find a short non-zero $\mathbf x$ with $[\mathbf A \mid \mathbf I]\,\mathbf x = 0$.
+  Its hash-flavored variant <strong>SelfTargetMSIS</strong> asks for short $(\mathbf z, c, \mathbf u)$ such that
+  $$H\big(\mu \,\|\, \mathbf A\mathbf z + \mathbf u - c\,\mathbf t\big) = c.$$
+  This is exactly what a forger must do, so it protects against <strong>forgeries</strong>.</p>
+
+  <p>Geometrically both are lattice problems. MLWE is a <em>bounded distance decoding</em> problem: $\mathbf t$ is a lattice point
+  $\mathbf A \mathbf s_1$ plus small noise $\mathbf s_2$; recovering the lattice point is easy with a <em>good</em> (short, nearly orthogonal)
+  basis, and hard with the <em>bad</em> basis that is all an attacker gets. The widget below shows this in 2 dimensions.</p>
+
+  <div class="card" id="w-lattice">
+    <div class="card-title">Decoding a noisy lattice point: good vs. bad basis</div>
+    <p class="hint-text">Black dot: secret lattice point $v$. Red dot: public target $t = v + e$. Babai rounding expresses $t$ in the chosen basis and rounds coordinates. With the good basis it finds $v$; with a skewed basis of the <em>same</em> lattice it usually fails. Lattice reduction (LLL/BKZ) is the art of turning bad bases into good ones — infeasible in dimension ~2000.</p>
+    <div class="controls">
+      <button class="btn" id="lat-new" type="button">New instance</button>
+      <label>Basis <select id="lat-basis"><option value="good">Good (secret)</option><option value="bad" selected>Bad (public)</option></select></label>
+      <label>Noise size <input id="lat-noise" type="range" min="0" max="100" value="60"></label>
+    </div>
+    <canvas id="lat-canvas" width="820" height="440"></canvas>
+    <div class="out" id="lat-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="fsa">
+  <h2>4. Fiat–Shamir with aborts</h2>
+  <p>Dilithium is built from an identification protocol in the style of Schnorr. With secret $\mathbf s_1$ and
+  public $\mathbf t \approx \mathbf A\mathbf s_1$:</p>
+  <div class="card">
+    <div class="proto">
+      <div class="party">Prover (knows $\mathbf s_1, \mathbf s_2$)</div><div></div><div class="party">Verifier (knows $\mathbf A, \mathbf t$)</div>
+      <div class="cell">sample short mask $\mathbf y$, $\ \|\mathbf y\|_\infty \le \gamma_1$<br>$\mathbf w_1 = \mathrm{HighBits}(\mathbf A\mathbf y)$</div><div class="arrow">$\mathbf w_1$ ⟶</div><div class="empty"></div>
+      <div class="empty"></div><div class="arrow">⟵ $c$</div><div class="cell">random $c$ with $\tau$ coefficients $\pm1$</div>
+      <div class="cell">$\mathbf z = \mathbf y + c\,\mathbf s_1$<br><strong>abort</strong> if $\mathbf z$ would leak $\mathbf s_1$</div><div class="arrow">$\mathbf z$ ⟶</div><div class="cell">accept iff $\mathbf z$ short and $\mathrm{HighBits}(\mathbf A\mathbf z - c\mathbf t) = \mathbf w_1$</div>
+    </div>
+  </div>
+  <p>The <strong>Fiat–Shamir transform</strong> removes the interaction: the challenge becomes $c = H(\mu \,\|\, \mathbf w_1)$ where $\mu$ is a hash of the message.
+  Because the prover may <em>abort</em> and retry with a fresh $\mathbf y$, only the accepted transcripts are ever published —
+  that is where the name comes from (Lyubashevsky, 2009).</p>
+  <p><strong>Why abort?</strong> $\mathbf z = \mathbf y + c\mathbf s_1$ is a uniform box shifted by $c\mathbf s_1$. Near the edges of the box, the shift is visible
+  and leaks $\mathbf s_1$. If we only output $\mathbf z$ when it lies in a smaller box of radius $\gamma_1 - \beta$, then for <em>every</em> possible shift
+  $|c s_1| \le \beta$ the smaller box is fully covered, so the output is exactly uniform on it — independent of the secret.</p>
+
+  <div class="card" id="w-reject">
+    <div class="card-title">Rejection sampling: watch the leak disappear</div>
+    <p class="hint-text">One coefficient, toy sizes. Two different secrets produce shifts $+\delta$ and $-\delta$ of $cs_1$. We sample $y \in [-\gamma, \gamma]$ and plot $z = y + cs_1$ for both secrets.</p>
+    <div class="controls">
+      <label>γ <input id="rej-gamma" type="range" min="10" max="60" value="30"> <span id="rej-gamma-v" class="mono"></span></label>
+      <label>β (bound on |c·s|) <input id="rej-beta" type="range" min="1" max="25" value="10"> <span id="rej-beta-v" class="mono"></span></label>
+      <label>δ (actual shift) <input id="rej-delta" type="range" min="0" max="25" value="8"> <span id="rej-delta-v" class="mono"></span></label>
+      <label><input id="rej-on" type="checkbox" checked> rejection on</label>
+      <button class="btn" id="rej-run" type="button">Sample 20 000</button>
+    </div>
+    <canvas id="rej-canvas" width="820" height="280"></canvas>
+    <div class="legend"><span><i style="background:var(--c-a)"></i>secret A (shift +δ, bars)</span><span><i style="background:var(--c-b)"></i>secret B (shift −δ, outline)</span><span><i style="background:var(--muted)"></i>acceptance window ±(γ−β)</span></div>
+    <div class="out" id="rej-out" style="margin-top:10px"></div>
+  </div>
+  <p>In the real scheme every one of the $256\ell$ coefficients of $\mathbf z$ must pass, so the acceptance probability is about
+  $\big(1 - \tfrac{2\beta}{2\gamma_1}\big)^{256\ell} \approx e^{-256\,\ell\beta/\gamma_1}$. A second check on the low bits (next sections)
+  contributes $e^{-256\,k\beta/\gamma_2}$. For ML-DSA-44 that is $e^{-256\cdot78\,(4/2^{17} + 4/95232)} \approx 1/4.25$.</p>
+</section>
+
+<!-- 5 -->
+<section id="keygen">
+  <h2>5. Key generation</h2>
+  <ol class="steps">
+    <li>Pick a 32-byte seed $\xi$ and expand: $(\rho, \rho', K) = H(\xi \,\|\, k \,\|\, \ell)$.</li>
+    <li>$\hat{\mathbf A} = \mathrm{ExpandA}(\rho) \in R_q^{k\times\ell}$ — sampled directly in the NTT domain by rejection from SHAKE128. Only the 32-byte seed $\rho$ is stored.</li>
+    <li>$(\mathbf s_1, \mathbf s_2) = \mathrm{ExpandS}(\rho')$ — coefficients uniform in $[-\eta, \eta]$.</li>
+    <li>$\mathbf t = \mathbf A\mathbf s_1 + \mathbf s_2$.</li>
+    <li>$(\mathbf t_1, \mathbf t_0) = \mathrm{Power2Round}(\mathbf t, d)$, i.e. $\mathbf t = \mathbf t_1 \cdot 2^{d} + \mathbf t_0$ with $\mathbf t_0 \in (-2^{d-1}, 2^{d-1}]$.</li>
+    <li>$pk = (\rho, \mathbf t_1)$, $\ tr = H(pk)$, $\ sk = (\rho, K, tr, \mathbf s_1, \mathbf s_2, \mathbf t_0)$.</li>
+  </ol>
+  <p><strong>The compression trick.</strong> Each coefficient of $\mathbf t$ has 23 bits; publishing only $\mathbf t_1$ (10 bits) cuts the public
+  key by more than half. The cost: the verifier can only compute $\mathbf A\mathbf z - c\,\mathbf t_1 2^d$, which is off by $c\,\mathbf t_0$.
+  This error is handled by <em>hints</em> (Section 7). Revealing $\mathbf t_0$ would not hurt security — it is treated as public in the proof — it is dropped only for size.</p>
+
+  <div class="card" id="w-round">
+    <div class="card-title">Power2Round and Decompose on a single coefficient</div>
+    <p class="hint-text">Two different ways to split an integer $r \in \mathbb Z_q$ into high and low parts. Power2Round uses the power of two $2^d$ (for $\mathbf t$); Decompose uses $2\gamma_2$, which divides $q-1$ (for $\mathbf w$), plus a special case at the top end.</p>
+    <div class="controls">
+      <label>r <input id="rnd-r" type="range" min="0" max="8380416" value="1234567" style="width:320px"></label>
+      <input id="rnd-rn" type="number" min="0" max="8380416" value="1234567" style="width:120px">
+      <label>γ<sub>2</sub> <select id="rnd-g2"><option value="95232">(q−1)/88 = 95232</option><option value="261888">(q−1)/32 = 261888</option></select></label>
+    </div>
+    <canvas id="rnd-canvas" width="820" height="170"></canvas>
+    <div class="out" id="rnd-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section id="sign">
+  <h2>6. Signing</h2>
+  <p>Input: secret key, message $M$. In ML-DSA the signer also mixes in 32 fresh random bytes $rnd$ (“hedged” signing); setting $rnd = 0^{32}$
+  gives the deterministic variant.</p>
+  <ol class="steps" id="sign-steps">
+    <li>$\mu = H(tr \,\|\, M')$ — binds the signature to the public key and message ($M'$ includes a context string).</li>
+    <li>$\rho'' = H(K \,\|\, rnd \,\|\, \mu)$; set counter $\kappa = 0$.</li>
+    <li><strong>Loop:</strong> $\mathbf y = \mathrm{ExpandMask}(\rho'', \kappa)$ with coefficients in $(-\gamma_1, \gamma_1]$.</li>
+    <li>$\mathbf w = \mathbf A\mathbf y$, $\ \mathbf w_1 = \mathrm{HighBits}(\mathbf w, 2\gamma_2)$.</li>
+    <li>$\tilde c = H(\mu \,\|\, \mathbf w_1)$, $\ c = \mathrm{SampleInBall}(\tilde c)$ — exactly $\tau$ coefficients are $\pm 1$.</li>
+    <li>$\mathbf z = \mathbf y + c\,\mathbf s_1$, $\ \mathbf r_0 = \mathrm{LowBits}(\mathbf w - c\,\mathbf s_2)$.</li>
+    <li><strong>Reject</strong> if $\|\mathbf z\|_\infty \ge \gamma_1 - \beta$ (would leak $\mathbf s_1$) or $\|\mathbf r_0\|_\infty \ge \gamma_2 - \beta$ (would leak $\mathbf s_2$ / break correctness).</li>
+    <li>$\mathbf h = \mathrm{MakeHint}(-c\mathbf t_0,\ \mathbf w - c\mathbf s_2 + c\mathbf t_0)$. <strong>Reject</strong> if $\|c\mathbf t_0\|_\infty \ge \gamma_2$ or $\mathbf h$ has more than $\omega$ ones.</li>
+    <li>Otherwise output $\sigma = (\tilde c, \mathbf z, \mathbf h)$; else $\kappa \mathrel{+}= \ell$ and go back to step 3.</li>
+  </ol>
+  <p><strong>Why the $\mathbf r_0$ check?</strong> The verifier sees $\mathbf A\mathbf z - c\mathbf t = \mathbf w - c\mathbf s_2$, not $\mathbf w$. Subtracting the small $c\mathbf s_2$
+  must not change the high bits. If $\|\mathrm{LowBits}(\mathbf w - c\mathbf s_2)\|_\infty &lt; \gamma_2 - \beta$, then $\mathbf w$ and $\mathbf w - c\mathbf s_2$ sit in the same
+  bucket, so $\mathrm{HighBits}(\mathbf w - c\mathbf s_2) = \mathbf w_1$. As a bonus, this makes the output independent of $\mathbf s_2$.</p>
+  <p>The <a href="#live">live demo</a> below runs these steps with real ML-DSA parameters and shows each rejected attempt.</p>
+</section>
+
+<!-- 7 -->
+<section id="verify">
+  <h2>7. Verification &amp; hints</h2>
+  <ol class="steps">
+    <li>$\mu = H(H(pk) \,\|\, M')$, $\ c = \mathrm{SampleInBall}(\tilde c)$.</li>
+    <li>$\mathbf w'_{\text{approx}} = \mathbf A\mathbf z - c\,\mathbf t_1 \cdot 2^d$ $\ \big(= \mathbf w - c\mathbf s_2 + c\mathbf t_0\big)$.</li>
+    <li>$\mathbf w_1' = \mathrm{UseHint}(\mathbf h, \mathbf w'_{\text{approx}})$.</li>
+    <li>Accept iff $\|\mathbf z\|_\infty &lt; \gamma_1 - \beta$, $\ \tilde c = H(\mu \,\|\, \mathbf w_1')$, and $\#\mathbf h \le \omega$.</li>
+  </ol>
+  <p><strong>Correctness.</strong> $\mathbf A\mathbf z - c\mathbf t_1 2^d = \mathbf A\mathbf y + c\mathbf A\mathbf s_1 - c(\mathbf t - \mathbf t_0) = \mathbf w - c\mathbf s_2 + c\mathbf t_0$.
+  The verifier is missing the small term $c\mathbf t_0$. Adding a small value to a number can push it into the neighbouring bucket of size $2\gamma_2$.
+  The <strong>hint bit</strong> $h_i$ tells the verifier whether that happened for coefficient $i$, and UseHint moves the high part one bucket up or down
+  (direction decided by the sign of the low part). Typically only a few dozen of the $256k$ coefficients need a hint, so $\mathbf h$ is
+  encoded as a short list of positions.</p>
+
+  <div class="card" id="w-hint">
+    <div class="card-title">MakeHint / UseHint on one coefficient</div>
+    <p class="hint-text">The verifier knows $r$ (a coefficient of $\mathbf A\mathbf z - c\mathbf t_1 2^d$) but needs $\mathrm{HighBits}(r + z)$, where $z = -c\,t_0$ is a small offset only the signer knows. Since $|z| \le \gamma_2$, $r+z$ is at most one bucket away, so one bit suffices.</p>
+    <div class="controls">
+      <label>r <input id="hint-r" type="range" min="0" max="8380416" value="190000" style="width:280px"></label>
+      <label>z <input id="hint-z" type="range" min="-95232" max="95232" value="12000" style="width:220px"></label>
+      <button class="btn secondary" id="hint-edge" type="button">Jump near a boundary</button>
+    </div>
+    <canvas id="hint-canvas" width="820" height="150"></canvas>
+    <div class="out" id="hint-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="live">
+  <h2>8. Live demo: real-size ML-DSA in your browser</h2>
+  <div class="callout warn"><p>This is a faithful re-implementation of the FIPS 204 <em>arithmetic</em> (real $q$, $n$, $k$, $\ell$, $\eta$, $\tau$, $\gamma_1$, $\gamma_2$, $\omega$,
+  SHAKE128/256, ExpandA/S/Mask, SampleInBall, NTT, rounding, hints). Byte encodings are simplified, so outputs do not match official test vectors.
+  Not constant-time. Educational only.</p></div>
+  <div class="card" id="w-live">
+    <div class="card-title">KeyGen → Sign → Verify</div>
+    <div class="controls">
+      <label>Parameter set <select id="live-params"><option>ML-DSA-44</option><option>ML-DSA-65</option><option>ML-DSA-87</option></select></label>
+      <button class="btn" id="live-keygen" type="button">1. Generate keys</button>
+    </div>
+    <div id="live-keys" class="out">No key yet.</div>
+
+    <div class="controls" style="margin-top:16px">
+      <label style="flex:1 1 260px">Message <input id="live-msg" type="text" value="Post-quantum hello from the lattice!" style="flex:1"></label>
+      <label><input id="live-det" type="checkbox"> deterministic (rnd = 0)</label>
+      <button class="btn" id="live-sign" type="button" disabled>2. Sign</button>
+    </div>
+    <div class="table-wrap"><table id="live-attempts"><thead><tr><th>attempt</th><th>κ</th><th class="num">‖z‖∞</th><th class="num">‖r₀‖∞</th><th class="num">‖ct₀‖∞</th><th class="num">#h</th><th>result</th></tr></thead><tbody></tbody></table></div>
+    <div id="live-sig"></div>
+
+    <div class="controls" style="margin-top:16px">
+      <button class="btn" id="live-verify" type="button" disabled>3. Verify</button>
+      <button class="btn danger" id="live-tamper-msg" type="button" disabled>Tamper message</button>
+      <button class="btn danger" id="live-tamper-z" type="button" disabled>Tamper z</button>
+      <button class="btn danger" id="live-tamper-h" type="button" disabled>Flip a hint bit</button>
+      <button class="btn danger" id="live-tamper-big" type="button" disabled>Make z too large</button>
+      <button class="btn secondary" id="live-reset" type="button" disabled>Restore signature</button>
+    </div>
+    <div id="live-verify-out" class="out">—</div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="ntt">
+  <h2>9. Speed: the Number Theoretic Transform</h2>
+  <p>$q = 8380417$ was chosen so that $q \equiv 1 \pmod{512}$. Then $\mathbb Z_q$ contains a primitive 512-th root of unity $\zeta = 1753$, and
+  $$X^{256} + 1 = \prod_{i=0}^{255} \big(X - \zeta^{2\,\mathrm{brv}(i)+1}\big) \pmod q$$
+  splits completely. By the Chinese Remainder Theorem, $R_q \cong \mathbb Z_q^{256}$: the NTT evaluates a polynomial at the 256 roots, after which
+  multiplication is <em>coefficient-wise</em>. The NTT itself is an FFT-style butterfly network costing $\tfrac n2 \log_2 n$ multiplications.</p>
+  <p>Dilithium exploits this aggressively: $\mathbf A$ is sampled <em>directly</em> in the NTT domain, so it is never transformed. Signing costs
+  roughly $\ell$ forward NTTs for $\mathbf y$, $k$ inverse NTTs for $\mathbf w$, and $k\ell$ pointwise products per attempt.</p>
+  <div class="card" id="w-ntt">
+    <div class="card-title">Schoolbook vs. NTT</div>
+    <div class="controls">
+      <label>n = 2^<input id="ntt-logn" type="range" min="3" max="12" value="8"> <span id="ntt-n" class="mono"></span></label>
+      <button class="btn" id="ntt-bench" type="button">Benchmark n = 256 in your browser</button>
+    </div>
+    <canvas id="ntt-canvas" width="820" height="200"></canvas>
+    <div class="out" id="ntt-out" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section id="security">
+  <h2>10. Why is it secure?</h2>
+  <h3>Key recovery ⟸ MLWE</h3>
+  <p>The public key $(\mathbf A, \mathbf t)$ is an MLWE instance with secret $\mathbf s_1$ and error $\mathbf s_2$. If MLWE$_{k,\ell,\eta}$ is hard,
+  $\mathbf t$ is indistinguishable from uniform, so in the security proof the public key can be replaced by a uniformly random one.</p>
+  <h3>Signatures leak nothing ⟸ rejection sampling</h3>
+  <p>Accepted $\mathbf z$ is uniform on the box $\|\cdot\|_\infty &lt; \gamma_1 - \beta$ independently of $\mathbf s_1$, and the $\mathbf r_0$ check makes
+  $\mathbf w_1$ publicly computable as $\mathrm{HighBits}(\mathbf A\mathbf z - c\mathbf t)$. Hence signatures can be <em>simulated</em> from the public
+  key alone (by programming the random oracle) — the protocol is (honest-verifier) zero-knowledge, and seeing millions of signatures
+  gives the attacker nothing it could not compute itself.</p>
+  <h3>Forgery ⟸ SelfTargetMSIS</h3>
+  <p>Once the key is uniform and signatures are simulated, a forger must output $(\tilde c, \mathbf z, \mathbf h)$ with short $\mathbf z$ whose hash
+  consistency check passes. Unwinding the verification equation gives short $(\mathbf z, c, \mathbf u)$ with $H(\mu \| \mathbf A\mathbf z + \mathbf u - c\mathbf t) = c$:
+  a SelfTargetMSIS solution. In the classical ROM, the forking lemma reduces this to plain MSIS (two forgeries with the same commitment
+  give $\mathbf A(\mathbf z - \mathbf z') \approx (c - c')\mathbf t$, a short MSIS solution), but with a loss. In the quantum ROM, Kiltz, Lyubashevsky and Schaffner (EUROCRYPT 2018)
+  give a tight-ish reduction to MLWE + SelfTargetMSIS, which is what Dilithium's parameters target.</p>
+  <div class="callout">
+    <p><strong>Security statement (informal).</strong> ML-DSA is strongly existentially unforgeable under chosen-message attacks (SUF-CMA) in the QROM,
+    assuming MLWE and SelfTargetMSIS are hard for the given parameters. Hashing $tr = H(pk)$ into $\mu$ also gives useful “beyond UF” properties
+    (exclusive ownership / non-resignability; see Cremers et al. and the BUFF analyses).</p>
+  </div>
+  <h3>Why uniform masking instead of Gaussians?</h3>
+  <p>Earlier lattice signatures (BLISS, Falcon) use Gaussian distributions, which are hard to sample in constant time. Dilithium deliberately
+  uses only <em>uniform</em> sampling in boxes, making secure implementation much easier at the cost of somewhat larger signatures.</p>
+</section>
+
+<!-- 11 -->
+<section id="attacks">
+  <h2>11. Attacks</h2>
+  <h3>11.1 Mathematical attacks: lattice reduction</h3>
+  <p>No known attack exploits the module/ring structure better than generic lattice algorithms. The best attacks embed the problem into a
+  lattice of dimension ≈ $256(k+\ell)$ and run <strong>BKZ</strong> with block size $b$ until a short enough vector appears:</p>
+  <ul>
+    <li><strong>Primal attack</strong> on MLWE (key recovery): embed $(\mathbf A, \mathbf t)$ as a unique-SVP instance; $(\mathbf s_1, \mathbf s_2, 1)$ is an unusually short vector.</li>
+    <li><strong>Dual attack</strong>: find short $\mathbf v$ with $\mathbf v^\top\mathbf A$ short to distinguish $\mathbf t$ from uniform.</li>
+    <li><strong>MSIS attack</strong> (forgery): find short vectors in the kernel lattice of $[\mathbf A \mid \mathbf I]$ under the $\ell_\infty$ bound.</li>
+  </ul>
+  <p>Cost is measured with the conservative <em>Core-SVP</em> methodology: one SVP call in dimension $b$ costs $2^{0.292b}$ classically
+  (lattice sieving) and $2^{0.265b}$ quantumly (Grover-accelerated sieving). The Dilithium specification reports block sizes ≈ 423 / 624 / 863 for the
+  MLWE attack on the three parameter sets.</p>
+  <div class="card" id="w-cost">
+    <div class="card-title">Core-SVP cost vs. BKZ block size</div>
+    <div class="controls">
+      <label>block size b <input id="cost-b" type="range" min="100" max="1000" value="423" style="width:300px"> <span id="cost-bv" class="mono"></span></label>
+    </div>
+    <canvas id="cost-canvas" width="820" height="260"></canvas>
+    <div class="out" id="cost-out" style="margin-top:10px"></div>
+  </div>
+
+  <h3>11.2 Implementation attacks</h3>
+  <p>The mathematics is sound; the practical danger lies in implementations. The key equation is
+  $$\mathbf z = \mathbf y + c\,\mathbf s_1 .$$
+  $\mathbf z$ and $c$ are public. <strong>Anything that leaks $\mathbf y$, or reuses it, leaks $\mathbf s_1$.</strong></p>
+  <ul>
+    <li><strong>Nonce reuse / fault on deterministic signing</strong> (Bruinderink–Pessl, TCHES 2018): in deterministic mode, $\mathbf y$ depends only on $(K, \mu)$.
+    A fault that changes $c$ <em>after</em> $\mathbf y$ was derived (or signing the same message twice with a glitch) yields two signatures with the same $\mathbf y$ and
+    $\mathbf z - \mathbf z' = (c - c')\,\mathbf s_1$. Since $c - c'$ is almost always invertible in $R_q$, $\mathbf s_1$ falls out by one division. Knowing $\mathbf s_1$ is enough to forge.
+    ML-DSA's default <em>hedged</em> mode (fresh $rnd$) is the main countermeasure.</li>
+    <li><strong>Skipping-addition / loop-abort faults</strong> (Ravi et al., 2019): skip the addition $\mathbf y + c\mathbf s_1$ for some coefficients, or abort the loop early,
+    and $\mathbf z$ directly contains (scaled) parts of $c\mathbf s_1$.</li>
+    <li><strong>Profiled power/EM attacks</strong>: templates on the unpacking of $\mathbf s_1$, on the NTT of $\mathbf s_1$ or $c$, or on the computation of $\mathbf y$
+    (Marzougui, Ulitzsch, Tibouchi, Seifert 2022 recovered keys from leakage of $\mathbf y$ coefficients that are zero).</li>
+    <li><strong>Timing &amp; leaked rejections</strong>: rejected $(\mathbf z, c)$ pairs must never leave the device — they are exactly the ones correlated with $\mathbf s_1$.
+    Which check failed, and the values involved, must not be observable.</li>
+    <li><strong>Malleability bugs</strong>: verifiers must enforce the canonical hint encoding and the $\omega$ bound, otherwise strong unforgeability breaks.</li>
+  </ul>
+
+  <div class="card" id="w-fault">
+    <div class="card-title">Attack demo: recover the secret from two signatures that share y</div>
+    <p class="hint-text">We simulate a faulty ML-DSA-44 signer that uses the same mask $\mathbf y$ for two different messages. Both signatures are <em>valid</em>. The attacker uses only the public signatures.</p>
+    <div class="controls">
+      <label>message 1 <input id="fault-m1" type="text" value="Pay Alice 10 TL"></label>
+      <label>message 2 <input id="fault-m2" type="text" value="Pay Bob 20 TL"></label>
+      <button class="btn danger" id="fault-run" type="button">Run attack</button>
+    </div>
+    <div id="fault-out" class="out">—</div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section id="mldsa">
+  <h2>12. From Dilithium (round 3) to ML-DSA (FIPS 204)</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Aspect</th><th>Dilithium round 3</th><th>ML-DSA (FIPS 204)</th></tr></thead>
+    <tbody>
+      <tr><td>Signing randomness</td><td>deterministic default, randomized optional</td><td>hedged default ($rnd$ 32 bytes), deterministic optional</td></tr>
+      <tr><td>$tr = H(pk)$ length</td><td>32 bytes</td><td>64 bytes</td></tr>
+      <tr><td>$\tilde c$ length</td><td>32 bytes</td><td>$\lambda/4$: 32 / 48 / 64 bytes</td></tr>
+      <tr><td>Key generation seed</td><td>$H(\xi)$</td><td>$H(\xi \,\|\, k \,\|\, \ell)$ (domain separation)</td></tr>
+      <tr><td>Context string</td><td>—</td><td>up to 255 bytes; $M' = 0 \,\|\, |ctx| \,\|\, ctx \,\|\, M$</td></tr>
+      <tr><td>Pre-hash variant</td><td>—</td><td>HashML-DSA (sign $H(M)$ with OID)</td></tr>
+      <tr><td>Hint decoding</td><td>—</td><td>strict canonical checks (strong unforgeability)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 13 -->
+<section id="refs">
+  <h2>13. References</h2>
+  <ol class="refs">
+    <li>NIST, <a href="https://doi.org/10.6028/NIST.FIPS.204">FIPS 204: Module-Lattice-Based Digital Signature Standard</a>, 2024.</li>
+    <li>L. Ducas, E. Kiltz, T. Lepoint, V. Lyubashevsky, P. Schwabe, G. Seiler, D. Stehlé. <em>CRYSTALS-Dilithium: A Lattice-Based Digital Signature Scheme.</em> TCHES 2018(1).</li>
+    <li>S. Bai et al. <a href="https://pq-crystals.org/dilithium/">CRYSTALS-Dilithium Algorithm Specifications and Supporting Documentation</a> (v3.1), 2021.</li>
+    <li>V. Lyubashevsky. <em>Fiat–Shamir with Aborts: Applications to Lattice and Factoring-Based Signatures.</em> ASIACRYPT 2009.</li>
+    <li>V. Lyubashevsky. <em>Lattice Signatures Without Trapdoors.</em> EUROCRYPT 2012.</li>
+    <li>E. Kiltz, V. Lyubashevsky, C. Schaffner. <em>A Concrete Treatment of Fiat–Shamir Signatures in the Quantum Random-Oracle Model.</em> EUROCRYPT 2018.</li>
+    <li>A. Langlois, D. Stehlé. <em>Worst-case to average-case reductions for module lattices.</em> DCC 2015.</li>
+    <li>L. Groot Bruinderink, P. Pessl. <em>Differential Fault Attacks on Deterministic Lattice Signatures.</em> TCHES 2018(3).</li>
+    <li>P. Ravi, M. P. Jhanwar, J. Howe, A. Chattopadhyay, S. Bhasin. <em>Exploiting Determinism in Lattice-based Signatures: Practical Fault Attacks on pqm4 Implementations of NIST Candidates.</em> AsiaCCS 2019.</li>
+    <li>S. Marzougui, V. Ulitzsch, M. Tibouchi, J.-P. Seifert. <em>Profiling Side-Channel Attacks on Dilithium: A Small Bit-Fiddling Leak Breaks It All.</em> 2022.</li>
+    <li>M. R. Albrecht et al. <em>Estimate all the {LWE, NTRU} schemes!</em> SCN 2018 (Core-SVP methodology).</li>
+  </ol>
+  <footer>
+    Built as a learning resource. Source &amp; tests: <a href="https://github.com/KaplanHalil/dilithium-interactive">github.com/KaplanHalil/dilithium-interactive</a>.
+    The in-browser implementation is educational and must not be used to protect anything.
+  </footer>
+</section>
+</main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script src="js/keccak.js"></script>
+<script src="js/dilithium.js"></script>
+<script src="js/widgets.js"></script>
+</body>
+</html>
